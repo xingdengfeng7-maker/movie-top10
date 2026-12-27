@@ -1,0 +1,239 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
+      'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-serif-display {
+  font-family: Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif SC',
+    serif;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 纸媒刊物（默认浅色） */
+.theme-light {
+  color-scheme: light;
+  --cv-bg: #f5f4f0;
+  --cv-surface: #ffffff;
+  --cv-surface-2: #f7f5f0;
+  --cv-border: #dfdcd3;
+  --cv-border-subtle: #e5e1d8;
+  --cv-border-strong: #c9c4b7;
+  --cv-text: #161616;
+  --cv-muted: #66635c;
+  --cv-faint: #989389;
+  --cv-btn-fg: #ffffff;
+  --cv-ok: #2a7a4b;
+  --cv-err: #b02e29;
+  --cv-shadow: 0 12px 34px rgba(22, 22, 22, 0.06);
+}
+
+/* 影院暗房（可选深色） */
+.theme-dark {
+  color-scheme: dark;
+  --cv-bg: #0e1013;
+  --cv-surface: #16191f;
+  --cv-surface-2: #1b1f27;
+  --cv-border: #262b34;
+  --cv-border-subtle: #2b313c;
+  --cv-border-strong: #3f4756;
+  --cv-text: #eae6df;
+  --cv-muted: #9aa0a8;
+  --cv-faint: #6d747e;
+  --cv-btn-fg: #0e1013;
+  --cv-ok: #58b981;
+  --cv-err: #e27a74;
+  --cv-shadow: 0 18px 48px rgba(0, 0, 0, 0.44);
+}
+
+.theme-light.mode-best {
+  --cv-accent: #9a742b;
+  --cv-accent-soft: rgba(154, 116, 43, 0.12);
+  --cv-accent-text: #7d5c1e;
+}
+
+.theme-light.mode-worst {
+  --cv-accent: #b02e29;
+  --cv-accent-soft: rgba(176, 46, 41, 0.11);
+  --cv-accent-text: #92231f;
+}
+
+.theme-dark.mode-best {
+  --cv-accent: #c9a25b;
+  --cv-accent-soft: rgba(201, 162, 91, 0.16);
+  --cv-accent-text: #dfc083;
+}
+
+.theme-dark.mode-worst {
+  --cv-accent: #c2413b;
+  --cv-accent-soft: rgba(194, 65, 59, 0.18);
+  --cv-accent-text: #e27a74;
+}
+
+.app-root {
+  min-height: 100vh;
+  background-color: var(--cv-bg);
+  color: var(--cv-text);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+/* 彻底消除所有数字输入框的原生上下箭头与黑色底色 */
+input.cv-num-input {
+  background-color: var(--cv-surface);
+  color: var(--cv-text);
+  border: 1px solid var(--cv-border-strong);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input.cv-num-input::-webkit-outer-spin-button,
+input.cv-num-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input.cv-num-input:focus,
+.cv-input:focus,
+.cv-textarea:focus {
+  outline: none;
+  border-color: var(--cv-accent) !important;
+  box-shadow: 0 0 0 2px var(--cv-accent-soft);
+}
+
+.poster-frame {
+  aspect-ratio: 2 / 3;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 4px;
+  border: 1px solid var(--cv-border);
+  background: var(--cv-surface-2);
+}
+
+/* 雷达图交互态 */
+.radar-svg {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overflow: visible;
+}
+
+.radar-handle {
+  cursor: grab;
+}
+
+.radar-dragging .radar-handle {
+  cursor: grabbing;
+}
+
+.radar-axis-hit {
+  cursor: pointer;
+}
+
+.radar-score-btn {
+  cursor: pointer;
+}
+
+.radar-score-btn:hover text {
+  text-decoration: underline;
+}
+
+/* 卡片隐形微操作 */
+.movie-card .card-micro-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.movie-card:hover .card-micro-actions,
+.movie-card:focus-within .card-micro-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.poster-wrap .poster-hover-tip {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.poster-wrap:hover .poster-hover-tip,
+.poster-wrap:focus-visible .poster-hover-tip {
+  opacity: 1;
+}
+
+.modal-backdrop {
+  background: rgba(15, 15, 15, 0.44);
+  backdrop-filter: blur(2px);
+}
+
+/* 响应式排版：桌面端方案 A（160px 左海报 + 拉宽点评 + 264px 雷达卡） */
+.layout-a-grid {
+  display: grid;
+  gap: 1.25rem;
+  align-items: stretch;
+  grid-template-columns: 160px minmax(0, 1fr);
+}
+
+.dual-col-body {
+  display: grid;
+  gap: 1rem;
+  flex: 1 1 auto;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) 264px;
+}
+
+@media (max-width: 820px) {
+  .layout-a-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .layout-a-left {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  .dual-col-body {
+    grid-template-columns: 1fr;
+  }
+
+  .radar-panel {
+    width: 100%;
+    max-width: 320px;
+    margin: 0 auto;
+  }
+
+  .movie-card .card-micro-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .app-root {
+    background: #ffffff !important;
+  }
+
+  #export-board-root {
+    border: none !important;
+    box-shadow: none !important;
+    max-width: none !important;
+  }
+}

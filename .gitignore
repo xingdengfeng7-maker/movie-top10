@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Testing artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Logs & OS files
+*.log
+*.local
+.DS_Store
+Thumbs.db
