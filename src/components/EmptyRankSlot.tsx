@@ -68,11 +68,7 @@ export function EmptyRankSlot({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-medium cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--cv-accent)',
-              color: 'var(--cv-btn-fg)',
-            }}
+            className="cv-focus cv-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded cursor-pointer whitespace-nowrap"
           >
             <Search className="w-3.5 h-3.5" />
             检索电影
@@ -80,12 +76,7 @@ export function EmptyRankSlot({
           <button
             type="button"
             onClick={onOpenManual}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded cursor-pointer hover:opacity-80"
-            style={{
-              backgroundColor: 'var(--cv-surface-2)',
-              border: '1px solid var(--cv-border)',
-              color: 'var(--cv-text)',
-            }}
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5" />
             手动录入

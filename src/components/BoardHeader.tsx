@@ -45,7 +45,7 @@ export function BoardHeader({
 
   return (
     <div
-      className="px-5 sm:px-7 pt-6 pb-5 border-b"
+      className="px-4 sm:px-7 pt-5 sm:pt-6 pb-4 sm:pb-5 border-b"
       style={{
         backgroundColor: 'var(--cv-surface)',
         borderColor: 'var(--cv-border)',
@@ -72,12 +72,12 @@ export function BoardHeader({
           </p>
         </div>
 
-        <div className="text-right">
+        <div className="sm:text-right flex sm:block items-baseline gap-2">
           <div className="text-xs" style={{ color: 'var(--cv-muted)' }}>
             已录 {filledCount} / 10 部 · 均分
           </div>
           <div
-            className="font-serif-display tnum text-2xl font-bold leading-tight mt-0.5"
+            className="font-serif-display tnum text-2xl font-bold leading-tight sm:mt-0.5"
             style={{ color: 'var(--cv-accent-text)' }}
           >
             {avgText}
@@ -90,9 +90,9 @@ export function BoardHeader({
           className="no-print flex flex-wrap items-center justify-between gap-2 pt-3.5 mt-4 border-t text-xs"
           style={{ borderColor: 'var(--cv-border)' }}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span
-              className="px-2.5 py-1 rounded font-medium"
+              className="px-2.5 py-1 rounded font-medium whitespace-nowrap"
               style={{
                 backgroundColor: 'var(--cv-accent-soft)',
                 color: 'var(--cv-accent-text)',
@@ -103,16 +103,11 @@ export function BoardHeader({
             {editorTools}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={onSortByScore}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--cv-surface-2)',
-                border: '1px solid var(--cv-border)',
-                color: 'var(--cv-text)',
-              }}
+              className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
             >
               {isBest ? (
                 <ArrowDownWideNarrow className="w-3.5 h-3.5" />
@@ -125,12 +120,7 @@ export function BoardHeader({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--cv-surface-2)',
-                border: '1px solid var(--cv-border)',
-                color: 'var(--cv-text)',
-              }}
+              className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
             >
               步进与权重
             </button>
@@ -138,12 +128,7 @@ export function BoardHeader({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--cv-surface-2)',
-                border: '1px solid var(--cv-border)',
-                color: 'var(--cv-text)',
-              }}
+              className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               导入
@@ -163,12 +148,7 @@ export function BoardHeader({
             <button
               type="button"
               onClick={onExportJson}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--cv-surface-2)',
-                border: '1px solid var(--cv-border)',
-                color: 'var(--cv-text)',
-              }}
+              className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               备份 JSON
@@ -177,12 +157,8 @@ export function BoardHeader({
             <button
               type="button"
               onClick={onClearBoard}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--cv-surface-2)',
-                border: '1px solid var(--cv-border)',
-                color: 'var(--cv-muted)',
-              }}
+              className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
+              style={{ color: 'var(--cv-muted)' }}
             >
               <Trash2 className="w-3.5 h-3.5" />
               清空本榜
@@ -191,11 +167,7 @@ export function BoardHeader({
             <button
               type="button"
               onClick={onSwitchExport}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded font-medium cursor-pointer hover:opacity-90"
-              style={{
-                backgroundColor: 'var(--cv-accent)',
-                color: 'var(--cv-btn-fg)',
-              }}
+              className="cv-focus cv-btn-primary inline-flex items-center gap-1 px-3 py-1 rounded cursor-pointer whitespace-nowrap"
             >
               <Eye className="w-3.5 h-3.5" />
               预览导出长图

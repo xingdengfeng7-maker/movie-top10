@@ -66,12 +66,40 @@ export function App() {
     return () => { mounted = false; };
   }, []);
   if (initial) return <Workbench initial={initial} />;
-  return <main className="theme-light app-root p-8 text-center text-sm">
-    {error ? <div role="alert">
-      无法加载档案，原始数据已保留。请检查浏览器存储并刷新。{error}
-      <button className="ml-3 underline" onClick={() => location.reload()}>重试</button>
-    </div> : '正在读取年度档案…'}
-  </main>;
+  return (
+    <main className="theme-light mode-best app-root min-h-screen flex items-center justify-center p-4 text-sm">
+      <div
+        className="w-full max-w-md rounded-lg px-6 py-8 text-center space-y-3"
+        style={{
+          backgroundColor: 'var(--cv-surface)',
+          border: '1px solid var(--cv-border)',
+          boxShadow: 'var(--cv-shadow)',
+        }}
+      >
+        {error ? (
+          <div role="alert" className="space-y-3">
+            <p className="font-serif-display text-base font-bold" style={{ color: 'var(--cv-err)' }}>
+              无法加载本地档案
+            </p>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--cv-muted)' }}>
+              原始数据已保留。请检查浏览器存储权限后重试：{error}
+            </p>
+            <button
+              type="button"
+              className="cv-focus cv-btn-secondary px-3.5 py-1.5 rounded text-xs cursor-pointer"
+              onClick={() => location.reload()}
+            >
+              重新加载
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs tracking-wide" style={{ color: 'var(--cv-muted)' }}>
+            正在读取年度档案…
+          </p>
+        )}
+      </div>
+    </main>
+  );
 }
 
 function Workbench({ initial }: { initial: Archive }) {
@@ -370,11 +398,41 @@ function Workbench({ initial }: { initial: Archive }) {
       />
 
       {(status === '保存冲突' || status === '保存失败') && (
-        <div className="no-print text-center p-2 text-sm text-[var(--cv-err)]" role="alert">
-          {status === '保存冲突' ? '其他标签页已更新档案，已暂停保存。请下载本页副本后刷新。'
-            : '保存失败，请检查浏览器存储空间。'}
-          <button className="underline mx-2" onClick={backup}>下载本页副本</button>
-          {status === '保存失败' && <button className="underline" onClick={retry}>重试保存</button>}
+        <div className="no-print max-w-[1040px] mx-auto px-3 sm:px-4 pt-3">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-md px-4 py-2.5 text-xs"
+            style={{
+              backgroundColor: 'var(--cv-surface)',
+              border: '1px solid var(--cv-err)',
+              borderLeftWidth: '3px',
+              color: 'var(--cv-err)',
+            }}
+          >
+            <span>
+              {status === '保存冲突'
+                ? '其他标签页已更新档案，已暂停保存。请下载本页副本后刷新页面。'
+                : '保存失败，请检查浏览器存储空间后重试。'}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer"
+                onClick={backup}
+              >
+                下载本页副本
+              </button>
+              {status === '保存失败' && (
+                <button
+                  type="button"
+                  className="cv-focus cv-btn-primary px-2.5 py-1 rounded cursor-pointer"
+                  onClick={retry}
+                >
+                  重试保存
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
       <main className="max-w-[1040px] mx-auto px-3 sm:px-4 py-6 sm:py-8">
@@ -408,13 +466,65 @@ function Workbench({ initial }: { initial: Archive }) {
               averageScore={avgScore}
               onSortByScore={handleSortByScore}
               onExportJson={backup}
-              editorTools={<div className="flex items-center gap-1 text-[var(--cv-muted)]">
-                <span role="status" className="mr-1">{status}</span>
-                <button title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={!canUndo}
-                  className="p-1 disabled:opacity-30" onClick={() => travel(false)}><Undo2 size={15} /></button>
-                <button title="重做 (Ctrl+Y)" aria-label="重做" disabled={!canRedo}
-                  className="p-1 disabled:opacity-30" onClick={() => travel(true)}><Redo2 size={15} /></button>
-              </div>}
+              editorTools={
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs"
+                    style={{
+                      backgroundColor: 'var(--cv-surface-2)',
+                      border: '1px solid var(--cv-border)',
+                      color:
+                        status === '保存冲突' || status === '保存失败'
+                          ? 'var(--cv-err)'
+                          : 'var(--cv-muted)',
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor:
+                          status === '已保存'
+                            ? 'var(--cv-ok)'
+                            : status === '保存中'
+                              ? 'var(--cv-accent)'
+                              : 'var(--cv-err)',
+                      }}
+                    />
+                    <span role="status">{status}</span>
+                  </span>
+                  <div
+                    className="inline-flex items-center rounded overflow-hidden"
+                    style={{
+                      backgroundColor: 'var(--cv-surface-2)',
+                      border: '1px solid var(--cv-border)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      title="撤销 (Ctrl+Z)"
+                      aria-label="撤销"
+                      disabled={!canUndo}
+                      className="cv-focus px-2 py-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:opacity-80 border-r"
+                      style={{ borderColor: 'var(--cv-border)', color: 'var(--cv-text)' }}
+                      onClick={() => travel(false)}
+                    >
+                      <Undo2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      title="重做 (Ctrl+Y)"
+                      aria-label="重做"
+                      disabled={!canRedo}
+                      className="cv-focus px-2 py-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:opacity-80"
+                      style={{ color: 'var(--cv-text)' }}
+                      onClick={() => travel(true)}
+                    >
+                      <Redo2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              }
               onImportJson={handleImportJson}
               onClearBoard={handleClearBoard}
               onOpenSettings={() => setSettingsOpen(true)}

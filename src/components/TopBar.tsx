@@ -52,17 +52,17 @@ export function TopBar({
 
   return (
     <header
-      className="no-print sticky top-0 z-30 border-b"
+      className="no-print sm:sticky sm:top-0 z-30 border-b"
       style={{
         backgroundColor: 'var(--cv-surface)',
         borderColor: 'var(--cv-border)',
       }}
     >
-      <div className="max-w-[1040px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+      <div className="max-w-[1040px] mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs">
           {/* 标识 */}
           <div
-            className="flex items-center gap-2 pr-3 border-r"
+            className="flex items-center gap-2 sm:pr-3 sm:border-r"
             style={{ borderColor: 'var(--cv-border)' }}
           >
             <span
@@ -117,18 +117,14 @@ export function TopBar({
                 />
                 <button
                   type="submit"
-                  className="px-2 py-1 rounded text-xs font-medium cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--cv-accent)',
-                    color: 'var(--cv-btn-fg)',
-                  }}
+                  className="cv-focus cv-btn-primary px-2 py-1 rounded text-xs cursor-pointer"
                 >
                   创建
                 </button>
                 <button
                   type="button"
                   onClick={() => setAddingYear(false)}
-                  className="px-1.5 py-1 rounded text-xs cursor-pointer"
+                  className="cv-focus px-1.5 py-1 rounded text-xs cursor-pointer hover:opacity-80"
                   style={{ color: 'var(--cv-muted)' }}
                 >
                   取消
@@ -143,12 +139,8 @@ export function TopBar({
                   setAddingYear(true);
                 }}
                 title="新建年份榜单"
-                className="inline-flex items-center justify-center w-6 h-6 rounded cursor-pointer hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-muted)',
-                }}
+                className="cv-focus cv-btn-secondary inline-flex items-center justify-center w-6 h-6 rounded cursor-pointer"
+                style={{ color: 'var(--cv-muted)' }}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -175,7 +167,7 @@ export function TopBar({
                   key={opt.value}
                   type="button"
                   onClick={() => onModeChange(opt.value)}
-                  className="px-2.5 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
+                  className="cv-focus px-2.5 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
                   style={
                     active
                       ? {
@@ -212,7 +204,7 @@ export function TopBar({
                   key={opt.value}
                   type="button"
                   onClick={() => onViewModeChange(opt.value)}
-                  className="px-2.5 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
+                  className="cv-focus px-2.5 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
                   style={
                     active
                       ? {
@@ -251,7 +243,7 @@ export function TopBar({
                     key={step}
                     type="button"
                     onClick={() => onStepPreset(step)}
-                    className="tnum px-2 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
+                    className="cv-focus tnum px-2 py-1 rounded whitespace-nowrap cursor-pointer transition-colors"
                     style={
                       active
                         ? {
@@ -285,12 +277,7 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded whitespace-nowrap cursor-pointer hover:opacity-80"
-            style={{
-              backgroundColor: 'var(--cv-surface-2)',
-              border: '1px solid var(--cv-border)',
-              color: 'var(--cv-text)',
-            }}
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded whitespace-nowrap cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             评分设置
@@ -300,12 +287,7 @@ export function TopBar({
             type="button"
             onClick={() => onThemeChange(theme === 'light' ? 'dark' : 'light')}
             title={theme === 'light' ? '切换至影院暗房（深色）' : '切换至纸媒刊物（浅色）'}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded whitespace-nowrap cursor-pointer hover:opacity-80"
-            style={{
-              backgroundColor: 'var(--cv-surface-2)',
-              border: '1px solid var(--cv-border)',
-              color: 'var(--cv-text)',
-            }}
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded whitespace-nowrap cursor-pointer"
           >
             {theme === 'light' ? (
               <>

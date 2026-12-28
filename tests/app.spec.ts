@@ -393,3 +393,117 @@ test('旧备份中的 TMDB 海报走同源代理，坏图阻止导出并提示�
   await expect(page.getByRole('alert')).toContainText('海报加载失败');
   await expect(button(page, '打印 / 存为 PDF')).toBeEnabled();
 });
+
+test('跨视口零横向溢出，海报保持 2:3 且手机端微操作可见', async ({ page }) => {
+  const archive = JSON.parse(await backup(page));
+  archive.boards[2026].best[0].movie.title = '这是一部非常长的年度电影中文测试标题用于检查小屏折行排版';
+  archive.boards[2026].best[0].movie.originalTitle = 'An Exceptionally Long Original Film Title For Responsive Wrapping Verification';
+  await restore(page, JSON.stringify(archive));
+
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+    [768, 1024],
+    [390, 844],
+    [375, 812],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow, `${width}x${height} 不应出现横向溢出`).toBe(false);
+
+    const ratio = await firstMovie(page).locator('.poster-frame').evaluate((el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      return rect.width / rect.height;
+    });
+    expect(Math.abs(ratio - 2 / 3)).toBeLessThan(0.05);
+
+    if (width <= 820) {
+      await expect.poll(() =>
+        firstMovie(page).locator('.card-micro-actions').evaluate(
+          el => Number(getComputedStyle(el).opacity),
+        ),
+      ).toBeGreaterThan(0.9);
+    }
+  }
+});
+
+test('小屏手机弹窗底栏可达、Esc 可关闭且雷达精修浮层不越界', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+
+  // 评分设置弹窗
+  await button(page, '评分设置').click();
+  const settingsDialog = page.getByRole('dialog');
+  await expect(settingsDialog).toBeVisible();
+  const applyBox = (await button(page, '应用设置').boundingBox())!;
+  expect(applyBox.y + applyBox.height).toBeLessThanOrEqual(812);
+  await page.keyboard.press('Escape');
+  await expect(settingsDialog).toBeHidden();
+
+  // 电影录入弹窗
+  await button(page, '手动录入').click();
+  const pickerDialog = page.getByRole('dialog');
+  await expect(pickerDialog).toBeVisible();
+  const submitBox = (await button(page, '插入第 3 名').boundingBox())!;
+  expect(submitBox.y + submitBox.height).toBeLessThanOrEqual(812);
+  await page.keyboard.press('Escape');
+  await expect(pickerDialog).toBeHidden();
+
+  // 雷达边缘维度精修浮层不越界
+  const edgeScore = page.getByTestId('radar-score-demo-b1-av');
+  await edgeScore.scrollIntoViewIfNeeded();
+  await edgeScore.click();
+  const spin = page.getByRole('spinbutton');
+  await expect(spin).toBeVisible();
+  const popBox = (await spin.boundingBox())!;
+  expect(popBox.x).toBeGreaterThanOrEqual(0);
+  expect(popBox.x + popBox.width).toBeLessThanOrEqual(375);
+  expect(popBox.y).toBeGreaterThanOrEqual(0);
+  expect(popBox.y + popBox.height).toBeLessThanOrEqual(812);
+});
+
+test('非连续槽位保留原始排名，浅色十佳满榜含长短评可导出 2× PNG', async ({ page }) => {
+  // 清空第 2 名，把电影填入第 5 名，验证净版导出保留真实槽位排名 01 与 05
+  const second = page.locator('.movie-card').nth(1);
+  await second.hover();
+  await second.getByTitle('清空此名次').click();
+  await page.getByText('第 5 名待填入电影').locator('..').locator('..').getByRole('button', { name: '检索电影' }).click();
+  await page.getByRole('dialog').getByText('沙丘 2').click();
+  await button(page, '预览导出长图').click();
+  const root = page.locator('#export-board-root');
+  await expect(root.locator('article')).toHaveCount(2);
+  await expect(root.locator('article').nth(0)).toContainText('01');
+  await expect(root.locator('article').nth(1)).toContainText('05');
+  await button(page, '返回编辑').click();
+
+  // 构造浅色十佳满榜（含较长中文短评）并验证 2× PNG 与打印兜底
+  const archive = JSON.parse(await backup(page));
+  archive.theme = 'light';
+  archive.activeMode = 'best';
+  const slots = archive.boards[2026].best;
+  const seedA = slots[0].movie;
+  const seedB = slots[4].movie;
+  const longReview =
+    '这部作品在工业完成度与个人作者表达之间取得了少见的平衡：前段以极克制的镜头语言建立空间秩序，中段通过多线交叉剪辑不断收紧叙事张力，人物在关键节点的选择始终合乎动机逻辑而非刻意制造煽情反转。摄影构图与环境声场互相支撑，配乐只在情绪真正抵达阈值时介入。唯一可商榷之处在于收尾段略有重复点题，但整体节奏与完成度依然令人信服。';
+  for (let i = 0; i < 10; i++) {
+    const base = i % 2 === 0 ? seedA : seedB;
+    slots[i].movie = {
+      ...base,
+      id: `full-best-${i + 1}`,
+      title: i === 0 ? base.title : `${base.title} · 满榜样片 ${i + 1}`,
+      review: longReview,
+    };
+  }
+  await restore(page, JSON.stringify(archive));
+  await expect(page.locator('.movie-card')).toHaveCount(10);
+  await checkPng(page, 10);
+
+  // 验证打印 / 存为 PDF 兜底按钮可触发 window.print
+  await page.evaluate(() => {
+    (window as unknown as { __printed?: number }).__printed = 0;
+    window.print = () => {
+      (window as unknown as { __printed: number }).__printed += 1;
+    };
+  });
+  await button(page, '打印 / 存为 PDF').click();
+  expect(await page.evaluate(() => (window as unknown as { __printed: number }).__printed)).toBe(1);
+});

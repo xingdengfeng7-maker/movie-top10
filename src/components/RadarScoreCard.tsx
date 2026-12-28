@@ -185,18 +185,30 @@ export function RadarScoreCard({
     }
   }, [popover, scores, scoreStep]);
 
+  // 滚动或窗口尺寸变化时自动收起释义浮标
+  useEffect(() => {
+    if (!tooltip) return;
+    const hide = () => setTooltip(null);
+    window.addEventListener('scroll', hide, { passive: true });
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide);
+      window.removeEventListener('resize', hide);
+    };
+  }, [tooltip]);
+
   const openPopover = (
     dim: DimensionConfig,
     anchorRect: DOMRect,
   ) => {
     setTooltip(null);
-    const pw = 198;
-    const ph = 82;
+    const pw = 204;
+    const ph = 86;
     let left = anchorRect.left + anchorRect.width / 2 - pw / 2;
     let top = anchorRect.bottom + 8;
-    left = Math.max(12, Math.min(window.innerWidth - pw - 12, left));
-    if (top + ph > window.innerHeight - 12) {
-      top = Math.max(12, anchorRect.top - ph - 8);
+    left = Math.max(8, Math.min(window.innerWidth - pw - 8, left));
+    if (top + ph > window.innerHeight - 8) {
+      top = Math.max(8, anchorRect.top - ph - 8);
     }
     setDraftInput(formatScore(scores[dim.key], scoreStep));
     setPopover({ dim, left, top });
@@ -211,8 +223,15 @@ export function RadarScoreCard({
     }
   };
 
-  const positionTooltip = (dim: DimensionConfig, x: number, y: number) => {
-    if (readOnly || draggingIdx !== null || popover) return;
+  const positionTooltip = (
+    dim: DimensionConfig,
+    x: number,
+    y: number,
+    pointerType?: string,
+  ) => {
+    if (readOnly || draggingIdx !== null || popover || pointerType === 'touch') {
+      return;
+    }
     const tw = 250;
     const th = 72;
     let left = x + 14;
@@ -397,8 +416,12 @@ export function RadarScoreCard({
             return (
               <g
                 key={`lbl-${dim.key}`}
-                onPointerEnter={(e) => positionTooltip(dim, e.clientX, e.clientY)}
-                onPointerMove={(e) => positionTooltip(dim, e.clientX, e.clientY)}
+                onPointerEnter={(e) =>
+                  positionTooltip(dim, e.clientX, e.clientY, e.pointerType)
+                }
+                onPointerMove={(e) =>
+                  positionTooltip(dim, e.clientX, e.clientY, e.pointerType)
+                }
                 onPointerLeave={() => setTooltip(null)}
               >
                 <text
@@ -517,7 +540,7 @@ export function RadarScoreCard({
                 type="button"
                 aria-label="关闭"
                 onClick={() => setPopover(null)}
-                className="cursor-pointer px-1 text-sm leading-none hover:opacity-70"
+                className="cv-focus cursor-pointer rounded px-1 text-sm leading-none hover:opacity-70"
                 style={{ color: 'var(--cv-muted)' }}
               >
                 ×
@@ -532,12 +555,7 @@ export function RadarScoreCard({
                     true,
                   )
                 }
-                className="tnum h-8 px-2.5 rounded cursor-pointer font-medium hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-text)',
-                }}
+                className="cv-focus cv-btn-secondary tnum h-8 px-2.5 rounded cursor-pointer font-medium"
               >
                 −{stepText}
               </button>
@@ -572,12 +590,7 @@ export function RadarScoreCard({
                     true,
                   )
                 }
-                className="tnum h-8 px-2.5 rounded cursor-pointer font-medium hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-text)',
-                }}
+                className="cv-focus cv-btn-secondary tnum h-8 px-2.5 rounded cursor-pointer font-medium"
               >
                 +{stepText}
               </button>

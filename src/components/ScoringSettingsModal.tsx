@@ -57,7 +57,23 @@ export function ScoringSettingsModal({
     setDraftDims(settings.dimensions.map((d) => ({ ...d })));
   }, [open, settings]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
+
+  const keyStatusLabel = hasServerKey
+    ? '代理已配置'
+    : key.trim()
+      ? '已填本地 Key'
+      : '未配置';
+  const keyStatusColor = hasServerKey || key.trim() ? 'var(--cv-ok)' : 'var(--cv-muted)';
 
   const validStep = validateScoreStep(stepText);
   const sum = getWeightSum(draftDims);
@@ -104,7 +120,7 @@ export function ScoringSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="scoring-settings-title"
-        className="w-full max-w-lg rounded-lg max-h-[95dvh] overflow-y-auto shadow-2xl"
+        className="w-full max-w-lg rounded-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
         style={{
           backgroundColor: 'var(--cv-surface)',
           border: '1px solid var(--cv-border)',
@@ -112,7 +128,7 @@ export function ScoringSettingsModal({
         }}
       >
         <div
-          className="px-5 py-4 flex items-start justify-between gap-3 border-b"
+          className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 flex items-start justify-between gap-3 border-b"
           style={{
             borderColor: 'var(--cv-border)',
             backgroundColor: 'var(--cv-surface-2)',
@@ -126,31 +142,79 @@ export function ScoringSettingsModal({
               评分设置
             </h2>
             <p className="text-xs mt-0.5" style={{ color: 'var(--cv-muted)' }}>
-              自定义增减步进与六维权重，应用后所有雷达图与总分实时同步。
+              自定义增减步进、六维权重与 TMDB 个人 Key，应用后实时同步。
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭弹窗"
-            className="p-1 rounded cursor-pointer hover:opacity-70"
+            className="cv-focus p-1 rounded cursor-pointer hover:opacity-70"
             style={{ color: 'var(--cv-muted)' }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[65vh] overflow-y-auto">
-          <section className="space-y-2 pb-4 border-b border-[var(--cv-border)] text-xs">
-            <label className="block text-sm font-semibold" htmlFor="tmdb-key">TMDB 个人 API Key（v3）</label>
-            <input id="tmdb-key" type="password" autoComplete="off" value={key}
-              placeholder="留空关闭个人 Key" onChange={event => setKey(event.target.value)}
-              className="cv-input w-full rounded px-3 py-2 bg-[var(--cv-surface-2)] border border-[var(--cv-border)]" />
-            <p className="leading-relaxed text-[var(--cv-muted)]">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5">
+          <section className="space-y-2 pb-4 border-b text-xs" style={{ borderColor: 'var(--cv-border)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-semibold" htmlFor="tmdb-key">
+                TMDB 个人 API Key（v3）
+              </label>
+              <span
+                className="px-2 py-0.5 rounded text-[11px]"
+                style={{
+                  backgroundColor: 'var(--cv-surface-2)',
+                  border: '1px solid var(--cv-border)',
+                  color: keyStatusColor,
+                }}
+              >
+                {keyStatusLabel}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="tmdb-key"
+                type="password"
+                autoComplete="off"
+                value={key}
+                placeholder="留空关闭个人 Key"
+                onChange={event => setKey(event.target.value)}
+                className="cv-input flex-1 min-w-0 rounded px-3 py-2 text-xs"
+                style={{
+                  backgroundColor: 'var(--cv-surface-2)',
+                  border: '1px solid var(--cv-border-strong)',
+                  color: 'var(--cv-text)',
+                }}
+              />
+              {key && (
+                <button
+                  type="button"
+                  onClick={() => setKey('')}
+                  className="cv-focus cv-btn-secondary shrink-0 px-2.5 py-2 rounded cursor-pointer"
+                  style={{ color: 'var(--cv-muted)' }}
+                >
+                  清空
+                </button>
+              )}
+            </div>
+            <p
+              className="rounded px-3 py-2 leading-relaxed"
+              style={{
+                backgroundColor: 'var(--cv-surface-2)',
+                border: '1px dashed var(--cv-border-strong)',
+                color: 'var(--cv-muted)',
+              }}
+            >
               {hasServerKey && '当前优先使用代理配置的 Key。'}
               个人 Key 以明文保存在本浏览器的 localStorage，同源脚本可读取。检索时经本站代理发送至 TMDB，不进入榜单备份。请勿在公共设备上填写。
             </p>
-            {keyError && <p role="alert" className="text-[var(--cv-err)]">{keyError}</p>}
+            {keyError && (
+              <p role="alert" style={{ color: 'var(--cv-err)' }}>
+                {keyError}
+              </p>
+            )}
           </section>
           {/* 评分增减步进 */}
           <section
@@ -193,7 +257,7 @@ export function ScoringSettingsModal({
                     key={preset.value}
                     type="button"
                     onClick={() => setStepText(String(preset.value))}
-                    className="tnum px-2.5 py-1 rounded cursor-pointer transition-colors"
+                    className="cv-focus tnum px-2.5 py-1 rounded cursor-pointer transition-colors"
                     style={
                       active
                         ? {
@@ -274,7 +338,7 @@ export function ScoringSettingsModal({
         </div>
 
         <div
-          className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-t"
+          className="shrink-0 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-t"
           style={{
             borderColor: 'var(--cv-border)',
             backgroundColor: 'var(--cv-surface-2)',
@@ -303,11 +367,10 @@ export function ScoringSettingsModal({
             <button
               type="button"
               onClick={handleReset}
-              className="px-3 py-1.5 rounded cursor-pointer hover:opacity-80"
+              className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
               style={{
                 backgroundColor: 'var(--cv-surface)',
-                border: '1px solid var(--cv-border-strong)',
-                color: 'var(--cv-text)',
+                borderColor: 'var(--cv-border-strong)',
               }}
             >
               恢复默认
@@ -316,11 +379,7 @@ export function ScoringSettingsModal({
               type="button"
               disabled={!canApply}
               onClick={handleApply}
-              className="px-3.5 py-1.5 rounded font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:opacity-90"
-              style={{
-                backgroundColor: 'var(--cv-accent)',
-                color: 'var(--cv-btn-fg)',
-              }}
+              className="cv-focus cv-btn-primary px-3.5 py-1.5 rounded cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               应用设置
             </button>

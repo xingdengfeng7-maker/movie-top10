@@ -113,6 +113,34 @@ input.cv-num-input:focus,
   box-shadow: 0 0 0 2px var(--cv-accent-soft);
 }
 
+.cv-focus:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--cv-accent-soft), 0 0 0 1px var(--cv-accent);
+}
+
+.cv-btn-secondary {
+  background-color: var(--cv-surface-2);
+  border: 1px solid var(--cv-border);
+  color: var(--cv-text);
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.cv-btn-secondary:hover:not(:disabled) {
+  border-color: var(--cv-border-strong);
+}
+
+.cv-btn-primary {
+  background-color: var(--cv-accent);
+  border: 1px solid var(--cv-accent);
+  color: var(--cv-btn-fg);
+  font-weight: 500;
+  transition: opacity 0.15s ease;
+}
+
+.cv-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
 .poster-frame {
   aspect-ratio: 2 / 3;
   overflow: hidden;
@@ -166,7 +194,12 @@ input.cv-num-input:focus,
   width: 100%;
 }
 
-.movie-card, #export-board-root {
+.movie-card,
+#export-board-root {
+  overflow-wrap: anywhere;
+}
+
+.movie-card h3 {
   overflow-wrap: anywhere;
 }
 
@@ -221,6 +254,42 @@ input.cv-num-input:focus,
     width: 100%;
     max-width: 320px;
     margin: 0 auto;
+  }
+
+  .movie-card .card-micro-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .movie-card .card-micro-actions button {
+    min-width: 28px;
+    min-height: 28px;
+  }
+
+  .poster-wrap .poster-hover-tip {
+    opacity: 0.88;
+    font-size: 11px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+}
+
+@media (hover: none) {
+  .movie-card .card-micro-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .movie-card .card-micro-actions button {
+    min-width: 28px;
+    min-height: 28px;
+  }
+
+  .poster-wrap .poster-hover-tip {
+    opacity: 0.88;
+    font-size: 11px;
+    padding-top: 3px;
+    padding-bottom: 3px;
   }
 }
 

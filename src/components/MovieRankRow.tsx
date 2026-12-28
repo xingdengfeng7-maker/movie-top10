@@ -100,7 +100,7 @@ export function MovieRankRow({
             type="button"
             onClick={onPickPoster}
             title="点击更换电影或海报"
-            className="poster-wrap relative poster-frame cursor-pointer text-left"
+            className="cv-focus poster-wrap relative poster-frame cursor-pointer text-left"
           >
             <img
               src={movie.posterUrl}
@@ -127,16 +127,16 @@ export function MovieRankRow({
             style={{ borderColor: 'var(--cv-border)' }}
           >
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
                 <h3
-                  className="text-xl font-bold tracking-tight"
+                  className="text-xl font-bold tracking-tight break-words min-w-0"
                   style={{ color: 'var(--cv-text)' }}
                 >
                   {movie.title}
                 </h3>
                 {movie.originalTitle && movie.originalTitle !== movie.title && (
                   <span
-                    className="text-sm font-serif-display"
+                    className="text-sm font-serif-display break-words min-w-0"
                     style={{ color: 'var(--cv-muted)' }}
                   >
                     {movie.originalTitle}
@@ -150,7 +150,7 @@ export function MovieRankRow({
               )}
             </div>
 
-            {/* 平时完全隐藏，仅悬停/聚焦整卡时浮现的微操作图标 */}
+            {/* 平时完全隐藏，仅悬停/聚焦整卡或手机端显现的微操作图标 */}
             <div className="card-micro-actions flex items-center gap-1 shrink-0 text-xs">
               <button
                 type="button"
@@ -158,12 +158,8 @@ export function MovieRankRow({
                 {...listeners}
                 title="拖动排序"
                 aria-label="拖动排序"
-                className="w-6 h-6 rounded flex items-center justify-center touch-none cursor-grab active:cursor-grabbing hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-muted)',
-                }}
+                className="cv-focus cv-btn-secondary w-6 h-6 rounded flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
+                style={{ color: 'var(--cv-muted)' }}
               >
                 <GripVertical className="w-3.5 h-3.5" />
               </button>
@@ -173,12 +169,8 @@ export function MovieRankRow({
                 onClick={() => onMove('up')}
                 title="上移一位"
                 aria-label="上移一位"
-                className="w-6 h-6 rounded flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-muted)',
-                }}
+                className="cv-focus cv-btn-secondary w-6 h-6 rounded flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{ color: 'var(--cv-muted)' }}
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>
@@ -188,12 +180,8 @@ export function MovieRankRow({
                 onClick={() => onMove('down')}
                 title="下移一位"
                 aria-label="下移一位"
-                className="w-6 h-6 rounded flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-muted)',
-                }}
+                className="cv-focus cv-btn-secondary w-6 h-6 rounded flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{ color: 'var(--cv-muted)' }}
               >
                 <ArrowDown className="w-3.5 h-3.5" />
               </button>
@@ -202,12 +190,8 @@ export function MovieRankRow({
                 onClick={onClear}
                 title="清空此名次"
                 aria-label="清空此名次"
-                className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--cv-surface-2)',
-                  border: '1px solid var(--cv-border)',
-                  color: 'var(--cv-muted)',
-                }}
+                className="cv-focus cv-btn-secondary w-6 h-6 rounded flex items-center justify-center cursor-pointer"
+                style={{ color: 'var(--cv-muted)' }}
               >
                 <X className="w-3.5 h-3.5" />
               </button>

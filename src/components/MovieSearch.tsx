@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ArrowLeft, Check, Loader2, Search, X } from 'lucide-react';
 import { buildFallbackPoster } from '@/lib/demo-posters';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
@@ -9,6 +9,12 @@ import type { MovieSearchResult } from '@/types/search';
 interface Props {
   onSelect: (item: MovieSearchResult) => void;
   onManual: (item: MovieSearchResult) => void;
+}
+
+function languageLabel(code?: string | null): string {
+  if (code === 'zh') return '中文';
+  if (code === 'en') return '英文';
+  return '无字';
 }
 
 export function MovieSearch({ onSelect, onManual }: Props) {
@@ -88,72 +94,341 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     }
   }
 
-  if (selected) return (
-    <section className="p-5 space-y-4 text-xs">
-      <div className="flex items-start gap-4">
-        <img className="w-28 sm:w-40 aspect-[2/3] object-cover rounded" src={selected.posterUrl} alt="选中海报"
-          onError={event => {
-            fallback(event.currentTarget, selected.title);
-            setError('海报预览失败，请换一版或上传本地图片');
-          }} />
-        <div className="min-w-0 flex-1">
-          <h3 className="font-bold text-lg">{selected.title}</h3>
-          <p className="font-serif-display text-sm text-[var(--cv-muted)]">{selected.originalTitle}</p>
-          <p className="mt-2 leading-relaxed">{[selected.year, selected.director, selected.genre].filter(Boolean).join(' / ')}</p>
-          <p className="mt-5 mb-2 text-[var(--cv-muted)]">{selected.posters?.length
-            ? '选择官方海报 · 2∶3' : '暂无官方海报，可使用默认封面或手动上传。'}</p>
-          <div className="grid grid-cols-2 sm:grid-cols-5 max-h-48 gap-2 overflow-y-auto">
-            {selected.posters?.map((option, i) => (
-              <button key={option.id} aria-label={`海报版本 ${i + 1}`}
-                aria-pressed={selected.posterUrl === option.fullUrl} disabled={!!busy}
-                className="border-2 border-transparent aria-pressed:border-[var(--cv-accent)] rounded p-0.5"
-                onClick={() => { setError(''); setSelected({ ...selected, posterUrl: option.fullUrl }); }}>
-                <img alt="" loading="lazy" src={option.previewUrl} className="w-full aspect-[2/3] object-cover" />
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      {error && <p role="alert" className="text-[var(--cv-err)]">{error}</p>}
-      <div className="flex flex-wrap items-center gap-3 border-t border-[var(--cv-border)] pt-3">
-        <button disabled={!!busy} className="mr-auto" onClick={() => { setError(''); setSelected(undefined); }}>返回检索</button>
-        <button disabled={!!busy} onClick={() => onManual(selected)}>手动补充 / 上传海报</button>
-        <button disabled={!!busy} onClick={() => confirm(selected)}
-          className="rounded px-3 py-2 bg-[var(--cv-accent)] text-[var(--cv-btn-fg)]">
-          {busy || '确认选用'}
-        </button>
-      </div>
-    </section>
-  );
+  if (selected) {
+    const meta = [selected.year, selected.director, selected.genre].filter(Boolean).join(' / ');
+    return (
+      <section className="flex flex-col flex-1 min-h-0 text-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5">
+            <div className="w-32 sm:w-40 shrink-0 poster-frame">
+              <img
+                className="w-full h-full object-cover block"
+                src={selected.posterUrl}
+                alt="选中海报"
+                onError={event => {
+                  fallback(event.currentTarget, selected.title);
+                  setError('海报预览失败，请换一版或上传本地图片');
+                }}
+              />
+            </div>
 
-  const notice = !enabled ? '未配置 TMDB Key，可在评分设置中填写。'
-    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
-  return (
-    <div className="p-5 space-y-3 text-xs">
-      <div className="relative">
-        <Search size={16} className="absolute left-3 top-3 text-[var(--cv-muted)]" />
-        <input autoFocus type="search" value={query} onChange={event => setQuery(event.target.value)}
-          placeholder={enabled ? '输入中文或英文片名' : '检索示范片库中的片名、导演或年份'}
-          className="cv-input w-full rounded pl-9 pr-3 py-2 text-sm bg-[var(--cv-surface-2)] border border-[var(--cv-border-strong)]" />
-      </div>
-      <p role="status" className="text-[var(--cv-muted)] leading-relaxed">
-        {busy || (online.length ? 'TMDB · 选择电影后可预览海报' : `${notice} 当前显示示范片库，可切换至手动录入。`)}
-      </p>
-      {!busy && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto pr-1">
-        {matches.map(item => (
-          <button key={item.externalId} onClick={() => choose(item)}
-            className="flex gap-3 items-center min-w-0 p-2 rounded text-left border border-[var(--cv-border)] hover:border-[var(--cv-accent)]">
-            <img alt="" className="w-12 shrink-0 aspect-[2/3] rounded object-cover" src={item.posterUrl}
-              onError={event => { fallback(event.currentTarget, item.title); }} />
-            <span className="min-w-0 space-y-0.5">
-              <strong className="block text-sm truncate">{item.title}</strong>
-              <span className="block font-serif-display truncate text-[var(--cv-muted)]">{item.originalTitle}</span>
-              <span className="block truncate text-[var(--cv-muted)]">{[item.year, item.director].filter(Boolean).join(' / ')}</span>
-            </span>
+            <div className="min-w-0 flex-1 w-full space-y-3">
+              <div className="space-y-1 text-center sm:text-left">
+                <h3
+                  className="font-bold text-lg tracking-tight break-words"
+                  style={{ color: 'var(--cv-text)' }}
+                >
+                  {selected.title}
+                </h3>
+                {selected.originalTitle && selected.originalTitle !== selected.title && (
+                  <p
+                    className="font-serif-display text-sm break-words"
+                    style={{ color: 'var(--cv-muted)' }}
+                  >
+                    {selected.originalTitle}
+                  </p>
+                )}
+                {meta && (
+                  <p className="leading-relaxed" style={{ color: 'var(--cv-muted)' }}>
+                    {meta}
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-2 border-t space-y-2" style={{ borderColor: 'var(--cv-border)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium" style={{ color: 'var(--cv-text)' }}>
+                    {selected.posters?.length
+                      ? `选择官方海报 · 2:3（共 ${selected.posters.length} 版）`
+                      : '暂无官方海报，可使用默认封面或手动上传。'}
+                  </span>
+                </div>
+
+                {selected.posters && selected.posters.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 max-h-52 gap-2 overflow-y-auto p-0.5 pr-1">
+                    {selected.posters.map((option, i) => {
+                      const activePoster = selected.posterUrl === option.fullUrl;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-label={`海报版本 ${i + 1}`}
+                          aria-pressed={activePoster}
+                          disabled={!!busy}
+                          onClick={() => {
+                            setError('');
+                            setSelected({ ...selected, posterUrl: option.fullUrl });
+                          }}
+                          className="cv-focus relative rounded overflow-hidden cursor-pointer disabled:opacity-50 transition-colors"
+                          style={{
+                            border: activePoster
+                              ? '2px solid var(--cv-accent)'
+                              : '1px solid var(--cv-border)',
+                            backgroundColor: 'var(--cv-surface-2)',
+                          }}
+                        >
+                          <img
+                            alt=""
+                            loading="lazy"
+                            src={option.previewUrl}
+                            className="w-full aspect-[2/3] object-cover block"
+                          />
+                          {activePoster && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1 right-1 w-4 h-4 rounded-full flex items-center justify-center"
+                              style={{
+                                backgroundColor: 'var(--cv-accent)',
+                                color: 'var(--cv-btn-fg)',
+                              }}
+                            >
+                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                            </span>
+                          )}
+                          <span
+                            className="absolute inset-x-0 bottom-0 py-0.5 text-center text-[10px] leading-tight"
+                            style={{
+                              backgroundColor: 'rgba(16, 16, 16, 0.68)',
+                              color: '#F5F4F0',
+                            }}
+                          >
+                            {languageLabel(option.language)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="rounded px-3 py-2 text-xs leading-relaxed"
+              style={{
+                color: 'var(--cv-err)',
+                border: '1px solid var(--cv-err)',
+                backgroundColor: 'var(--cv-surface-2)',
+              }}
+            >
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div
+          className="shrink-0 px-4 sm:px-5 py-3 flex flex-wrap items-center gap-2 border-t"
+          style={{
+            borderColor: 'var(--cv-border)',
+            backgroundColor: 'var(--cv-surface-2)',
+          }}
+        >
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() => {
+              setError('');
+              setSelected(undefined);
+            }}
+            className="cv-focus cv-btn-secondary mr-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded cursor-pointer disabled:opacity-45"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            返回检索
           </button>
-        ))}
-        {!matches.length && <button className="underline py-4 sm:col-span-2" onClick={() => setQuery('')}>查看全部示范电影</button>}
-      </div>}
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() => onManual(selected)}
+            className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer disabled:opacity-45"
+          >
+            手动补充 / 上传海报
+          </button>
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() => confirm(selected)}
+            className="cv-focus cv-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded cursor-pointer disabled:opacity-50"
+          >
+            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {busy || '确认选用'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const notice = !enabled
+    ? '未配置 TMDB Key，可在评分设置中填写。'
+    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3 text-xs">
+      <div className="relative">
+        <Search
+          size={15}
+          className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          style={{ color: 'var(--cv-muted)' }}
+        />
+        <input
+          autoFocus
+          type="search"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder={enabled ? '输入中文或英文片名检索 TMDB' : '检索示范片库中的片名、导演或年份'}
+          className="cv-input w-full rounded-md pl-9 pr-8 py-2 text-sm"
+          style={{
+            backgroundColor: 'var(--cv-surface-2)',
+            border: '1px solid var(--cv-border-strong)',
+            color: 'var(--cv-text)',
+          }}
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="清空检索词"
+            onClick={() => setQuery('')}
+            className="cv-focus absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded cursor-pointer hover:opacity-70"
+            style={{ color: 'var(--cv-muted)' }}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      <p
+        role="status"
+        className="flex items-center gap-1.5 rounded px-3 py-2 leading-relaxed"
+        style={{
+          backgroundColor: 'var(--cv-surface-2)',
+          border: error ? '1px solid var(--cv-err)' : '1px dashed var(--cv-border-strong)',
+          color: error ? 'var(--cv-err)' : 'var(--cv-muted)',
+        }}
+      >
+        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+        <span>
+          {busy ||
+            (online.length
+              ? `TMDB 在线结果（共 ${online.length} 部）· 选择电影后可预览多版海报`
+              : `${notice} 当前显示示范片库，可切换至手动录入。`)}
+        </span>
+      </p>
+
+      {busy ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-hidden="true">
+          {[0, 1].map(idx => (
+            <div
+              key={idx}
+              className="flex gap-3 items-center p-2.5 rounded-md border animate-pulse"
+              style={{
+                backgroundColor: 'var(--cv-surface-2)',
+                borderColor: 'var(--cv-border)',
+              }}
+            >
+              <div
+                className="w-12 aspect-[2/3] rounded shrink-0"
+                style={{ backgroundColor: 'var(--cv-border)' }}
+              />
+              <div className="flex-1 space-y-2">
+                <div
+                  className="h-3.5 w-3/4 rounded"
+                  style={{ backgroundColor: 'var(--cv-border)' }}
+                />
+                <div
+                  className="h-3 w-1/2 rounded"
+                  style={{ backgroundColor: 'var(--cv-border-subtle)' }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {matches.map(item => (
+            <button
+              key={`${item.source}-${item.externalId}`}
+              type="button"
+              onClick={() => choose(item)}
+              className="cv-focus flex gap-3 items-center min-w-0 p-2.5 rounded-md text-left cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--cv-surface-2)',
+                border: '1px solid var(--cv-border)',
+              }}
+              onMouseEnter={e => {
+                e.currentTarget.style.borderColor = 'var(--cv-accent)';
+              }}
+              onMouseLeave={e => {
+                e.currentTarget.style.borderColor = 'var(--cv-border)';
+              }}
+            >
+              <div className="w-12 shrink-0 poster-frame">
+                <img
+                  alt=""
+                  className="w-full h-full object-cover block"
+                  src={item.posterUrl}
+                  onError={event => {
+                    fallback(event.currentTarget, item.title);
+                  }}
+                />
+              </div>
+              <span className="min-w-0 flex-1 space-y-0.5">
+                <span className="flex items-start justify-between gap-2">
+                  <strong
+                    className="block text-sm truncate"
+                    style={{ color: 'var(--cv-text)' }}
+                  >
+                    {item.title}
+                  </strong>
+                  <span
+                    className="shrink-0 text-[10px] px-1.5 py-0.5 rounded"
+                    style={{
+                      backgroundColor: 'var(--cv-surface)',
+                      border: '1px solid var(--cv-border)',
+                      color: 'var(--cv-faint)',
+                    }}
+                  >
+                    {item.source === 'tmdb' ? 'TMDB' : '示范'}
+                  </span>
+                </span>
+                {item.originalTitle && (
+                  <span
+                    className="block font-serif-display truncate"
+                    style={{ color: 'var(--cv-muted)' }}
+                  >
+                    {item.originalTitle}
+                  </span>
+                )}
+                <span
+                  className="block truncate"
+                  style={{ color: 'var(--cv-faint)' }}
+                >
+                  {[item.year, item.director].filter(Boolean).join(' / ') || '选择后查看详情'}
+                </span>
+              </span>
+            </button>
+          ))}
+          {!matches.length && (
+            <div
+              className="sm:col-span-2 py-8 px-4 rounded-md text-center space-y-2.5"
+              style={{
+                backgroundColor: 'var(--cv-surface-2)',
+                border: '1px dashed var(--cv-border-strong)',
+                color: 'var(--cv-muted)',
+              }}
+            >
+              <p>未找到匹配的示范影片，可清空检索词或切换至「手动录入 / 本地上传海报」。</p>
+              <button
+                type="button"
+                className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
+                onClick={() => setQuery('')}
+              >
+                查看全部示范电影
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

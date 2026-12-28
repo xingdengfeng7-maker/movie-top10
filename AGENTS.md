@@ -24,7 +24,7 @@
 | --- | --- | --- | --- |
 | Stage 1 | Antigravity | Vite + React + TS + Tailwind 骨架、MIT 许可、`.env.example`、`AGENTS.md`、v2.1 纸媒刊物主工作台（双榜/多年度、方案 A 横条、直操六维雷达图、自定义步进与权重、悬停微操作、`@dnd-kit` 拖拽换位、本地示范检索/手动上传海报、导出预览视图、本地 `localStorage` 持久化） | 已完成 |
 | Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 已完成 |
-| Stage 3 | Antigravity | 统一 TMDB 检索/选海报/导出弹窗纸媒质感、桌面/窄屏/深浅色实机视觉验收、`README.md` 与文档截图补齐 | 待排期 |
+| Stage 3 | Antigravity | 统一 TMDB 检索/选海报/录入/设置/导出弹窗纸媒质感与焦点态、手机/触摸端微操作与海报提示可达性优化、三段式固定弹窗防遮挡与 `Esc` 关闭、雷达浮标防触屏挡路、跨视口与满榜 2× PNG 实测验收、`docs/screenshots/` 7 张实拍截图、完整中文 `README.md` 与 3 项新增视觉/交互 E2E 用例 | 已完成 |
 
 ---
 
@@ -36,6 +36,15 @@
 - **持久化、校验、导图与回归**：`idb-keyval`、`zod`、`html-to-image`、`@playwright/test`
 
 ```text
+docs/
+└── screenshots/
+    ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
+    ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）
+    ├── radar-score-popover.png       # 雷达图分值精修浮层（1280×800，±0.1）
+    ├── tmdb-search-poster-picker.png # TMDB 模拟检索与多版海报选择器
+    ├── scoring-settings-modal.png    # 评分设置弹窗（个人 Key / 步进 / 权重）
+    ├── mobile-workbench.png          # 手机端工作台（390×844）
+    └── export-preview-light.png      # 净版导出长图预览（1440×900）
 src/
 ├── types/
 │   ├── movie.ts                  # 年度榜单、槽位、电影条目、六维配置与快照 Schema
@@ -66,7 +75,8 @@ src/
 
 vite.config.ts                    # 同源 TMDB API / 图片代理，转发时注入环境 Key
 playwright.config.ts              # 独立 e2e 模式、Chromium / Firefox / WebKit
-tests/app.spec.ts                 # 交互、数据迁移、冲突、检索和 PNG 像素回归
+tests/app.spec.ts                 # 交互、数据迁移、冲突、检索、跨视口、弹窗可达性和 PNG 像素回归
+README.md                         # 完整中文使用文档、TMDB 配置说明与截图预览
 ```
 
 ---

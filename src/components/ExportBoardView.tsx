@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { exportPng } from '@/lib/export';
-import { Printer, ArrowLeft, Download } from 'lucide-react';
+import { Printer, ArrowLeft, Download, Loader2 } from 'lucide-react';
 import { BoardHeader } from '@/components/BoardHeader';
 import { RadarScoreCard } from '@/components/RadarScoreCard';
 import { calcBoardAverage, getDisplayDecimals } from '@/lib/scoring';
@@ -58,27 +58,27 @@ export function ExportBoardView({
     <div className="space-y-3">
       {/* 导出操作提示条（不进入打印/导图容器） */}
       <div
-        className="no-print flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-md text-xs"
+        className="no-print flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-md text-xs"
         style={{
           backgroundColor: 'var(--cv-surface)',
-          border: '1px solid var(--cv-border)',
+          border: error ? '1px solid var(--cv-err)' : '1px solid var(--cv-border)',
           color: 'var(--cv-muted)',
         }}
       >
-        <span>
-          {error ? <span role="alert" className="text-[var(--cv-err)]">{error}</span>
-            : '净版预览已隐藏空名次和编辑控件'}
+        <span className="min-w-0">
+          {error ? (
+            <span role="alert" style={{ color: 'var(--cv-err)' }}>
+              {error}
+            </span>
+          ) : (
+            '净版预览已自动隐藏空名次、编辑控件与输入框边框，可直接导出高清长图或打印为 PDF。'
+          )}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onBackToEdit}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer hover:opacity-80"
-            style={{
-              backgroundColor: 'var(--cv-surface-2)',
-              border: '1px solid var(--cv-border)',
-              color: 'var(--cv-text)',
-            }}
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             返回编辑
@@ -86,18 +86,20 @@ export function ExportBoardView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded font-medium cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--cv-accent)',
-              color: 'var(--cv-btn-fg)',
-            }}
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded cursor-pointer whitespace-nowrap"
+            style={{ borderColor: 'var(--cv-border-strong)' }}
           >
             <Printer className="w-3.5 h-3.5" />
             打印 / 存为 PDF
           </button>
-          <button type="button" disabled={busy || !filledEntries.length} onClick={download}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded border border-[var(--cv-accent)] text-[var(--cv-accent-text)] disabled:opacity-50">
-            <Download size={14} />{busy ? '正在生成长图…' : '下载 2× PNG'}
+          <button
+            type="button"
+            disabled={busy || !filledEntries.length}
+            onClick={download}
+            className="cv-focus cv-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            {busy ? '正在生成长图…' : '下载 2× PNG'}
           </button>
         </div>
       </div>
