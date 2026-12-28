@@ -1,70 +1,58 @@
 import { fileURLToPath } from 'node:url';
-import { Agent } from 'node:https';
-import type { IncomingMessage } from 'node:http';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
+import { movieHandler } from './server/tmdb.js';
+import { imageHandler } from './server/image-proxy.js';
+import { transport } from './server/upstream.js';
 
-export default defineConfig(({ mode }) => {
-  const key = mode === 'e2e' ? '' : loadEnv(mode, process.cwd()).VITE_TMDB_API_KEY?.trim();
-  const agent = new Agent({
-    keepAlive: true,
-    proxyEnv: {
-      HTTPS_PROXY: process.env.https_proxy || process.env.HTTPS_PROXY,
-      NO_PROXY: process.env.no_proxy || process.env.NO_PROXY,
-    },
-  });
+// 开发和 dist 预览与 Functions 共用校验和上游请求；个人 Key 仅限开发。
+function middleware(key: string, personal: boolean): Connect.NextHandleFunction {
+  const load = transport(true);
+  const movies = movieHandler(load, () => key, personal);
+  const images = imageHandler(load);
+  return async (req, res, next) => {
+    const path = req.url ?? '';
+    if (!/^\/(tmdb-api|tmdb-img|api\/tmdb(?:-image)?)(?:\/|\?|$)/.test(path)) return next();
+    const abort = new AbortController();
+    res.once('close', () => abort.abort());
+    try {
+      const headers = new Headers();
+      for (const name of ['sec-fetch-site', 'x-tmdb-key']) {
+        const value = req.headers[name];
+        if (typeof value === 'string') headers.set(name, value);
+      }
+      const request = new Request('http://localhost' + path, {
+        method: req.method, headers, signal: abort.signal,
+      });
+      const handle = /^\/(tmdb-img|api\/tmdb-image)/.test(path) ? images : movies;
+      const result = await handle(request);
+      const body = Buffer.from(await result.arrayBuffer());
+      res.writeHead(result.status, Object.fromEntries(result.headers));
+      res.end(body);
+    } catch {
+      res.writeHead(400, { 'Cache-Control': 'no-store' }).end();
+    }
+  };
+}
+
+export default defineConfig(({ mode, command, isPreview }) => {
+  const dev = command === 'serve' && !isPreview;
+  const env = command === 'serve' && mode !== 'e2e'
+    ? loadEnv(mode, process.cwd(), ['TMDB_API_KEY', 'VITE_TMDB_API_KEY']) : {};
+  const key = env.TMDB_API_KEY?.trim() || (dev && env.VITE_TMDB_API_KEY?.trim()) || '';
   return {
-    plugins: [react()],
-    // 只向浏览器公开开关。开发和 preview 的代理在转发时才加入 v3 Key。
-    envPrefix: 'VITE_PUBLIC_',
-    define: { __TMDB_CONFIGURED__: Boolean(key) },
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    server: {
-      port: 5173,
-      proxy: {
-        '^/tmdb-api/(search/movie|movie/[0-9]+)\\?': {
-          target: 'https://api.themoviedb.org/3',
-          agent,
-          changeOrigin: true,
-          rewrite: path => path.slice('/tmdb-api'.length),
-          bypass(req) {
-            if (req.method !== 'GET' || !(key || req.headers['x-tmdb-key'])) return false;
-          },
-          configure(proxy) {
-            // 使用 HTTPS 代理时，proxyReq 事件可能晚于请求头发送。
-            // 在构造上游请求前注入密钥，连接成功或出错时均还原用于日志的地址。
-            const paths = new WeakMap<IncomingMessage, string>();
-            const restorePath = (req: IncomingMessage) => {
-              const path = paths.get(req);
-              if (path) req.url = path;
-            };
-            proxy.on('start', req => {
-              const apiKey = key || String(req.headers['x-tmdb-key']);
-              delete req.headers.cookie;
-              delete req.headers['x-tmdb-key'];
-              delete req.headers.authorization;
-              const url = new URL(req.url!, 'https://api.themoviedb.org');
-              url.searchParams.delete('api_key');
-              paths.set(req, url.pathname + url.search);
-              url.searchParams.set('api_key', apiKey);
-              req.url = url.pathname + url.search;
-            });
-            proxy.on('proxyReq', (_, req) => restorePath(req));
-            proxy.on('error', (_, req) => restorePath(req));
-          },
-        },
-        '^/tmdb-img/(w[0-9]+|original)/[a-zA-Z0-9_-]+[.][a-zA-Z]+$': {
-          target: 'https://image.tmdb.org/t/p',
-          agent,
-          changeOrigin: true,
-          rewrite: path => path.slice('/tmdb-img'.length),
-          bypass(req) {
-            delete req.headers.cookie;
-            delete req.headers['x-tmdb-key'];
-            delete req.headers.authorization;
-          },
-        },
+    plugins: [react(), {
+      name: 'local-tmdb',
+      configureServer(server) {
+        server.middlewares.use(middleware(key, true));
       },
-    },
+      configurePreviewServer(server) {
+        server.middlewares.use(middleware(key, false));
+      },
+    }],
+    envPrefix: 'VITE_PUBLIC_',
+    define: { __TMDB_CONFIGURED__: dev && Boolean(key) },
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    server: { port: 5173 },
   };
 });

@@ -22,7 +22,7 @@
 
 ![TMDB 检索与海报选择器](docs/screenshots/tmdb-search-poster-picker.png)
 
-### 评分设置弹窗（个人 Key / 自定义步进 / 六维权重）
+### 开发版评分设置弹窗（个人 Key / 自定义步进 / 六维权重）
 
 ![评分设置弹窗](docs/screenshots/scoring-settings-modal.png)
 
@@ -64,11 +64,11 @@
 
 ## 本地安装、开发与构建
 
-环境要求：Node.js 20+（本项目当前在 Node.js v26 下验证通过）与 npm。
+推荐 Node.js 24 LTS 与 npm。CI 选用 Node.js 24，本地开发也已在 Node.js 26 验证。
 
 ```bash
 # 1. 安装依赖
-npm install
+npm ci
 
 # 2. 启动本地开发服务（默认 http://localhost:5173）
 npm run dev
@@ -88,41 +88,24 @@ npm run preview
 
 ---
 
-## TMDB Key 配置与个人 Key 风险说明
+## TMDB 检索与部署
 
-本项目不会在源码、仓库配置或文档中硬编码任何真实 TMDB API Key。你可以通过以下两种方式启用在线电影检索与多版官方海报：
+**本地开发**可将 `.env.example` 复制为 `.env.local`，在本机编辑器填写 `TMDB_API_KEY` 的值，保存后重启 Vite。已有配置只需把变量名从 `VITE_TMDB_API_KEY` 改为 `TMDB_API_KEY`，值保持不变。旧名仅在开发服务兼容，新名优先。环境文件禁止提交。如需本地网络代理，启动前配置 `HTTPS_PROXY` 和 `NO_PROXY`。
 
-### 方式一：本地 `.env.local`（推荐）
+仅开发版支持在评分设置中填写个人 v3 Key。它以明文保存在本浏览器 localStorage，同源脚本可读取。未设置服务端 Key 时，浏览器通过同源请求头将它交给本地开发服务。请勿在公共设备上使用，可点“清空”并应用设置移除。档案和 JSON 备份不包含它。
 
-复制根目录 `.env.example` 为 `.env.local`（已在 `.gitignore` 中忽略，禁止提交）：
+**本地生产预览**先执行 `npm run build`，再运行 `npm run preview`。预览和生产包都不显示个人 Key 输入框，也不读取浏览器旧 Key。检索时向 `/tmdb-api/status` 查询站点是否配置，接口只返回布尔标志。无配置或上游故障时仍可用示范片库、手动录入和本地上传。
 
-```env
-VITE_TMDB_API_KEY=你的_TMDB_v3_API_Key
-```
+**Vercel 上线准备**使用仓库根目录、Vite、Node.js 24.x 和 `dist`。授权上线后仅向受信的 Production 环境添加敏感变量 `TMDB_API_KEY`，Preview 与 GitHub Actions 均无需真实 Key。禁止使用 `VITE_` 前缀存放生产凭据。纯静态托管只有本地功能，在线检索需要同源后端。
 
-`vite.config.ts` 在服务端读取该变量并向浏览器仅暴露布尔标记 `__TMDB_CONFIGURED__`，**不会将环境变量中的 Key 打包进前端代码**。请保留 `.env.example` 中的空值，真实 Key 只填在被 Git 忽略的 `.env.local` 中，修改后重启 Vite。
+| 公开路径 | 用途 |
+| --- | --- |
+| `/tmdb-api/status` | 查询服务端配置状态 |
+| `/tmdb-api/search/movie` | 按中英文片名检索，中文优先 |
+| `/tmdb-api/movie/:id` | 年份、导演、类型和官方海报，每次展示 10 版 |
+| `/tmdb-img/:size/:file` | 仅提供 w185 和 w780 海报，选用后压缩到本地 |
 
-需要代理才能访问 TMDB 时，可在启动 Vite 的终端配置 `HTTPS_PROXY` 和 `NO_PROXY`。本次联网验收使用 Node.js 26 的原生代理支持，较旧的 Node.js 版本可能忽略这些设置。
-
-### 方式二：网页「评分设置」中的个人 Key
-
-未配置 `.env.local` 时，可在右上角点击 **评分设置**，在 **TMDB 个人 API Key（v3）** 中填入自己的 Key：
-
-- **存储方式与风险**：个人 Key 以**明文保存在当前浏览器的 `localStorage`**（键名 `movie-top10-tmdb-key`），同一来源下的脚本可以读取。检索时经同源代理通过 `X-TMDB-Key` 请求头转发至 TMDB，**不会写入榜单档案或导出的 JSON 备份**。
-- **使用建议**：请勿在网吧、共享电脑等公共设备上填写个人 Key；如需移除，点击输入框旁的 **清空** 并点击 **应用设置** 即可。
-
-未配置 Key 时，检索弹窗会明确提示并优雅降级至本地示范片库与手动录入/本地上传海报，不影响任何核心功能。
-
----
-
-## 同源代理与静态部署注意事项
-
-开发环境下 `vite.config.ts` 配置了两条同源代理规则：
-
-- `/tmdb-api/*` → `https://api.themoviedb.org/3/*`（仅允许 `GET /search/movie` 与 `GET /movie/:id`，转发时剔除 Cookie 与 `X-TMDB-Key` 并注入 `api_key`）
-- `/tmdb-img/*` → `https://image.tmdb.org/t/p/*`（同源读取 TMDB 官方海报，避免导出 `2× PNG` 时触发 Canvas CORS 污染）
-
-**静态部署注意事项**：若将 `dist/` 部署到纯静态托管平台（如 GitHub Pages、静态对象存储），由于没有 Node/Vite 代理层，`/tmdb-api` 与 `/tmdb-img` 无法直接转发请求。如需在公网启用在线检索与海报导图，需要另配等效的反向代理或 Serverless API；否则仍可正常使用手动录入、本地上传/`Ctrl+V` 贴图、评分、持久化与导出长图。
+Vite 与两个 Vercel Functions 共享校验和上游传输代码。代理没有用户登录限制，实例限流只能缓解滥用。公开前按[生产验收与回滚清单](docs/Stage4-Production-Acceptance.md)复核限流、密钥、署名与实际平台行为。换域名会切换浏览器存储空间，请先备份 JSON，再在新域名导入。
 
 ---
 
@@ -198,9 +181,12 @@ VITE_TMDB_API_KEY=你的_TMDB_v3_API_Key
 npx playwright install chromium firefox webkit
 ```
 
-运行全量端到端回归测试（自动以 `--mode e2e` 启动 `127.0.0.1:5195` 测试服务，隔离本地 `.env.local` Key）：
+先构建生产包，再检查密钥、运行接口测试及跨浏览器回归。两个独立服务使用 `--mode e2e`，分别监听本机 5195 和 5196 端口，隔离真实 Key。
 
 ```bash
+npm run build
+npm run check:secrets
+npm run test:api
 npm run test:e2e
 ```
 
@@ -214,7 +200,7 @@ npm run test:e2e
 - **真实移动设备边界**：跨视口验收基于桌面 Playwright 模拟视口（`1440×900`、`1280×800`、`768×1024`、`390×844`、`375×812`），尚未在物理 iPhone / Android 真机上实测触摸拖动与软键盘交互。
 - **纯静态托管限制**：静态部署需自行配置等效的 `/tmdb-api` 与 `/tmdb-img` 代理才能启用在线检索与 TMDB 海报导出。
 - **大图导出限制**：浏览器 Canvas 存在高度与像素总量上限；极长短评的满榜导出若触发限制，可改用 **打印 / 存为 PDF**。
-- **个人 Key 安全边界**：网页内填写的个人 Key 仅存本机 `localStorage`，不具备服务端级保密性。
+- **个人 Key 安全边界**：只有本地开发版支持填写，浏览器存储不具备服务端级保密性。详见[安全说明](SECURITY.md)和[贡献指南](CONTRIBUTING.md)。
 
 ---
 

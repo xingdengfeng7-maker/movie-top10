@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { hasServerKey, readPersonalKey, savePersonalKey } from '@/lib/tmdb';
+import { allowPersonalKey, hasServerKey, readPersonalKey, savePersonalKey } from '@/lib/tmdb';
 import { X } from 'lucide-react';
 import { cloneDefaultDimensions } from '@/lib/presets';
 import {
@@ -142,7 +142,7 @@ export function ScoringSettingsModal({
               评分设置
             </h2>
             <p className="text-xs mt-0.5" style={{ color: 'var(--cv-muted)' }}>
-              自定义增减步进、六维权重与 TMDB 个人 Key，应用后实时同步。
+              自定义评分步进与六维权重，应用后实时同步。
             </p>
           </div>
           <button
@@ -157,7 +157,7 @@ export function ScoringSettingsModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5">
-          <section className="space-y-2 pb-4 border-b text-xs" style={{ borderColor: 'var(--cv-border)' }}>
+          {allowPersonalKey && <section className="space-y-2 pb-4 border-b text-xs" style={{ borderColor: 'var(--cv-border)' }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-sm font-semibold" htmlFor="tmdb-key">
                 TMDB 个人 API Key（v3）
@@ -215,7 +215,7 @@ export function ScoringSettingsModal({
                 {keyError}
               </p>
             )}
-          </section>
+          </section>}
           {/* 评分增减步进 */}
           <section
             className="pb-4 border-b"

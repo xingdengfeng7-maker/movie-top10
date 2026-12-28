@@ -8,16 +8,18 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 // 兼容旧备份的手填链接，TMDB 原始地址一律改写为同源地址。
-export function normalizePosterUrl(raw: string) {
+export function normalizePosterUrl(raw: string): string {
   const value = raw.trim();
   if (/^data:image\/[\w.+-]+(?:;charset=[\w-]+)?(?:;base64)?,.+/i.test(value)) return value;
-  if (/^\/tmdb-img\/(?:original|w\d+)\/[\w.-]+$/.test(value)) return value;
+  // 旧备份里的 original、w500 等规格统一换成受限的高清代理地址。
+  const legacy = /^\/tmdb-img\/(original|w\d+)\/([\w-]+\.(?:jpe?g|png|webp))$/i.exec(value);
+  if (legacy) return '/tmdb-img/' + (legacy[1] === 'w185' ? 'w185/' : 'w780/') + legacy[2];
   try {
     const url = new URL(value);
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
     if (url.hostname === 'image.tmdb.org') {
-      return /^\/t\/p\/(?:original|w\d+)\/[\w.-]+$/.test(url.pathname)
-        ? url.pathname.replace('/t/p/', '/tmdb-img/') : '';
+      return url.pathname.startsWith('/t/p/')
+        ? normalizePosterUrl(url.pathname.replace('/t/p/', '/tmdb-img/')) : '';
     }
     return url.href;
   } catch {

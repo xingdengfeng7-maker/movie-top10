@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": ".api-tests"
+  },
+  "files": ["tests/api.spec.ts"],
+  "include": ["api", "server"]
+}

@@ -18,13 +18,15 @@
 
 ## 2. 阶段接力分工（Antigravity × Codex）
 
-每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build`、`npm run test:e2e` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
+每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build`、`npm run check:secrets`、`npm run test:api`、`npm run test:e2e` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
 
 | 阶段 | 主力工具 | 交付范围 | 状态 |
 | --- | --- | --- | --- |
 | Stage 1 | Antigravity | Vite + React + TS + Tailwind 骨架、MIT 许可、`.env.example`、`AGENTS.md`、v2.1 纸媒刊物主工作台（双榜/多年度、方案 A 横条、直操六维雷达图、自定义步进与权重、悬停微操作、`@dnd-kit` 拖拽换位、本地示范检索/手动上传海报、导出预览视图、本地 `localStorage` 持久化） | 已完成 |
 | Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 已完成 |
 | Stage 3 | Antigravity | 统一 TMDB 检索/选海报/录入/设置/导出弹窗纸媒质感与焦点态、手机/触摸端微操作与海报提示可达性优化、三段式固定弹窗防遮挡与 `Esc` 关闭、雷达浮标防触屏挡路、跨视口与满榜 2× PNG 实测验收、`docs/screenshots/` 7 张实拍截图、完整中文 `README.md` 与 3 项新增视觉/交互 E2E 用例 | 已完成 |
+| Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 本地已完成，未推送或部署 |
+| Stage 4.5 | Antigravity | 应用内 TMDB 来源与官方标志、署名文案、双主题跨视口验收、截图和文档同步 | 待接手 |
 
 ---
 
@@ -37,6 +39,9 @@
 
 ```text
 docs/
+├── Stage4-Production-Acceptance.md # 本地结果、上线门槛与回滚步骤
+├── Stage4-Device-Checklist.md      # 设备验收清单
+├── Release-Notes-v1.0.0.md        # 未发布草稿
 └── screenshots/
     ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
     ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）
@@ -73,7 +78,15 @@ src/
 ├── vite-env.d.ts                 # Vite 类型与代理配置标记
 └── main.tsx                      # 应用入口
 
-vite.config.ts                    # 同源 TMDB API / 图片代理，转发时注入环境 Key
+vite.config.ts                    # 开发与本地生产预览复用服务端处理器
+api/tmdb.ts, api/tmdb-image.ts    # Vercel Node Functions
+server/tmdb.ts, image-proxy.ts    # 电影和海报白名单、响应裁剪与缓存
+server/policy.ts, upstream.ts     # 限流、错误脱敏、固定上游传输和大小限制
+vercel.json, .vercelignore        # 四条内部重写、安全头和排除规则
+scripts/check-secrets.mjs         # Git 工作区、暂存差异与 dist 检查
+.github/workflows/ci.yml          # 无密钥 CI，无部署权限
+tests/api.spec.ts                 # Node 接口回归，tsconfig.api.json 编译
+tests/production.spec.ts          # 生产包无 Key 降级与分批选海报回归
 playwright.config.ts              # 独立 e2e 模式、Chromium / Firefox / WebKit
 tests/app.spec.ts                 # 交互、数据迁移、冲突、检索、跨视口、弹窗可达性和 PNG 像素回归
 README.md                         # 完整中文使用文档、TMDB 配置说明与截图预览
@@ -86,12 +99,13 @@ README.md                         # 完整中文使用文档、TMDB 配置说明
 1. **禁止恢复下方滑块区与多余常驻标签**：保留 v2.1 极简风格——不得在雷达图下方恢复 6 条滑块；不得在电影标题区恢复常驻的 `换海报 / ↑↓ / 移除` 按钮；不得把“加权总分”移出雷达档案卡；不得拆分“一句话锐评”双输入框；不得在雷达图下方塞回常驻提示灰条。
 2. **直操雷达图与自定义步进联动**：`svg.getScreenCTM().inverse()` 负责屏幕→SVG 坐标精准映射；拖拽顶点、点击轴线与精修浮层 `− / +` 必须全部严格遵循当前 `scoreStep` 并消除浮点误差；精修浮层与权重设置中的所有数字输入框必须跟随当前主题变量（浅色白底黑字、深色炭底浅字），禁止出现深色宿主原生黑底或丑陋上下箭头。
 3. **拖拽隔离原则**：`@dnd-kit` 的拖拽 `attributes` / `listeners` 只能绑在左侧排名数字或悬停显现的拖动手柄上，严禁绑在整个卡片外层容器，防止在短评文本框选字或拖动雷达图顶点时误触发整卡拖拽。
-4. **密钥零泄露**：禁止在源码、`README.md` 或 Git 历史中硬编码真实 `TMDB_API_KEY`。开发期优先读取 `.env.local` 的 `VITE_TMDB_API_KEY` 配合 Vite `server.proxy`（`/tmdb-api`、`/tmdb-img`）；如支持网页设置填写个人 Key，必须仅保存在用户本地浏览器并明确提示风险。未配置 Key 时必须优雅降级为本地上传/手动录入。
+4. **密钥零泄露**：只在本地被忽略的 `.env.local` 或 Vercel Production 服务端配置 `TMDB_API_KEY`。旧变量 `VITE_TMDB_API_KEY` 仅供 Vite 开发迁移兜底，禁止添加公开前缀或把凭据注入浏览器、文档、Git、日志、测试报告及截图。仅开发界面允许个人 v3 Key，明确提示明文 localStorage 风险，只经同源请求头发送，不进入榜单或备份。生产与预览忽略旧浏览器 Key，拒绝个人 Key 请求头。无 Key 保留示范、手动录入和上传。
 5. **持久化与导出防跨域（Stage 2）**：升级为 IndexedDB（`idb-keyval`）时需平滑迁移 Stage 1 的 `movie-top10-state-v1` `localStorage` 数据；`html-to-image` 导出 2x PNG 时，所有外链 TMDB 海报必须走同源 `/tmdb-img` 代理或 DataURL 载入并等待解码完成，杜绝 Canvas CORS 污染白图。
 6. **Schema 向前兼容**：修改 `AppStateSnapshot` / `YearBoard` 时必须维护 `schemaVersion` 并编写迁移逻辑，确保往年 JSON 备份可安全导入。
 7. **旧档与并发**：保留 `movie-top10-state-v1` 旧原文，IndexedDB 中的 `revision` 仅用于事务冲突检测，不写入 v1 JSON。加载完成前禁止自动保存。版本冲突后暂停写入并允许下载本页副本。备份恢复须先完整校验，成功后清空旧历史。
 8. **历史与输入**：每年度每榜独立保留最近 30 步，一次拖动合并为一步，输入控件内保留浏览器原生撤销。编辑控件与保存状态均不得进入净版。
-9. **代理与测试**：`.env.local` 的 `VITE_TMDB_API_KEY` 仅由 Vite 代理读取，浏览器只接收配置标记。网页个人 v3 Key 经 `X-TMDB-Key` 传给同源代理，禁止进入档案、备份、日志或截图。静态部署需另配等效代理。E2E 使用独立模式隔离环境 Key，以模拟响应验证检索，真实联网和实机结果需另行记录。
+9. **代理与测试**：生产使用同源 `/tmdb-api` 和 `/tmdb-img`。公开路径和内部 Function 路径必须共用 GET 白名单与防滥用策略，禁止任意 URL、上游重定向或透传请求头。配置状态只返回布尔值，错误统一脱敏且禁止缓存。实例限流无法保证跨实例配额，公开前核验 WAF、用量与回滚方案。
+10. **上线边界**：CI 和 E2E 隔离真实凭据，以模拟响应验证检索。真实联网、本地生产包、Vercel 和实体设备结果分开记录。未经用户明确授权禁止创建远程仓库、推送、链接或部署 Vercel、创建标签或发布 Release。完成 Stage 4.5 的署名核查后再安排公开上线。
 
 ---
 
@@ -119,9 +133,11 @@ README.md                         # 完整中文使用文档、TMDB 配置说明
 npm run typecheck
 npm run lint
 npm run build
+npm run check:secrets
+npm run test:api
 npm run test:e2e
 ```
 
-首次运行测试前执行 `npx playwright install chromium firefox webkit` 安装缺少的浏览器。测试服务使用 `127.0.0.1:5195`，不复用日常开发服务。
+首次运行测试前执行 `npx playwright install chromium firefox webkit` 安装缺少的浏览器。开发与生产包测试分别使用 `127.0.0.1:5195` 和 `127.0.0.1:5196`，不复用日常开发服务。
 
 Commit 消息遵循 Conventional Commits（如 `feat:`、`fix:`、`refactor:`、`test:`、`docs:`、`chore:`）。

@@ -1,0 +1,14 @@
+.env
+.env.*
+.vercel
+.github
+.git
+.api-tests
+docs
+tests
+test-results
+playwright-report
+blob-report
+dist
+*.log
+*.local

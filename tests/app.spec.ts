@@ -151,7 +151,19 @@ async function restore(page: Page, raw: string) {
 
 test('IndexedDB 刷新可恢复，导入 JSON 清空旧历史', async ({ page }) => {
   const review = page.locator('textarea').first();
+  // 第一次编辑使撤销可用。观察同一次 DOM 提交，不能沿用旧档案的“已保存”。
+  const undo = button(page, '撤销');
+  await undo.evaluate(el => {
+    const observer = new MutationObserver(() => {
+      const saving = Array.from(document.querySelectorAll('[role="status"]'))
+        .some(node => node.textContent === '保存中');
+      el.setAttribute('data-saving-on-edit', String(saving));
+      observer.disconnect();
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ['disabled'] });
+  });
   await review.fill('本地档案');
+  await expect(undo).toHaveAttribute('data-saving-on-edit', 'true');
   await saved(page);
   await page.reload();
   await expect(review).toHaveValue('本地档案');

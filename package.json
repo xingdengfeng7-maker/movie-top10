@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "test:api": "tsc -p tsconfig.api.json && node --test .api-tests/tests/api.spec.js",
+    "check:secrets": "node scripts/check-secrets.mjs",
     "test:e2e": "playwright test",
     "lint": "eslint ."
   },

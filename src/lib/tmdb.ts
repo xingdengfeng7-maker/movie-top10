@@ -5,7 +5,22 @@ import type { MovieSearchResult, PosterOption } from '@/types/search';
 const LOCAL_KEY = 'movie-top10-tmdb-key';
 export const hasServerKey = __TMDB_CONFIGURED__;
 
+export const allowPersonalKey = import.meta.env.DEV;
+
+export async function serverAvailable(signal: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch('/tmdb-api/status', {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    });
+    return response.ok && (await response.json()).configured === true;
+  } catch {
+    return false;
+  }
+}
+
 export function readPersonalKey() {
+  if (!allowPersonalKey) return '';
   try {
     return localStorage.getItem(LOCAL_KEY) ?? '';
   } catch {
@@ -14,6 +29,7 @@ export function readPersonalKey() {
 }
 
 export function savePersonalKey(key: string) {
+  if (!allowPersonalKey) return;
   if (key.trim()) localStorage.setItem(LOCAL_KEY, key.trim());
   else localStorage.removeItem(LOCAL_KEY);
 }
@@ -27,12 +43,14 @@ class ApiError extends Error {}
 async function request<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, signal: AbortSignal) {
   const response = await fetch('/tmdb-api/' + path + '?' + new URLSearchParams(params), {
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-    headers: hasServerKey ? {} : { 'X-TMDB-Key': readPersonalKey() },
+    headers: !allowPersonalKey || hasServerKey ? {} : { 'X-TMDB-Key': readPersonalKey() },
     credentials: 'omit',
     redirect: 'error',
   });
-  if (response.status === 401 || response.status === 403) throw new ApiError('TMDB 授权失败，请检查设置中的 Key');
+  if (response.status === 401 || response.status === 403) throw new ApiError('TMDB 授权失败，请检查服务配置');
   if (response.status === 429) throw new ApiError('TMDB 请求过于频繁，请稍后再试');
+  if (response.status === 503) throw new ApiError('当前站点未配置 TMDB');
+  if (response.status === 504) throw new ApiError('TMDB 请求超时，请稍后重试');
   if (!response.ok) throw new Error();
   return schema.parse(await response.json());
 }

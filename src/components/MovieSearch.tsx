@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Loader2, Search, X } from 'lucide-react';
 import { buildFallbackPoster } from '@/lib/demo-posters';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
-import { hasTmdbKey, movieDetails, searchMovies } from '@/lib/tmdb';
+import { allowPersonalKey, hasTmdbKey, movieDetails, searchMovies, serverAvailable } from '@/lib/tmdb';
 import type { MovieSearchResult } from '@/types/search';
 
 interface Props {
@@ -24,7 +24,16 @@ export function MovieSearch({ onSelect, onManual }: Props) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const active = useRef<AbortController | null>(null);
-  const enabled = hasTmdbKey();
+  const [enabled, setEnabled] = useState<boolean | null>(() => allowPersonalKey ? hasTmdbKey() : null);
+  const [visibleCount, setVisibleCount] = useState(10);
+  useEffect(() => {
+    if (allowPersonalKey) return;
+    const controller = new AbortController();
+    void serverAvailable(controller.signal).then(available => {
+      if (!controller.signal.aborted) setEnabled(available);
+    });
+    return () => controller.abort();
+  }, []);
   const term = query.trim();
   const demos = DEMO_CATALOG.filter(item =>
     [item.title, item.originalTitle, item.director, item.year]
@@ -64,6 +73,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     const controller = new AbortController();
     active.current = controller;
     setError('');
+    setVisibleCount(10);
     setBusy('正在读取影片资料和海报…');
     try {
       const data = await movieDetails(item, controller.signal);
@@ -146,7 +156,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
 
                 {selected.posters && selected.posters.length > 0 && (
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 max-h-52 gap-2 overflow-y-auto p-0.5 pr-1">
-                    {selected.posters.map((option, i) => {
+                    {selected.posters.slice(0, visibleCount).map((option, i) => {
                       const activePoster = selected.posterUrl === option.fullUrl;
                       return (
                         <button
@@ -198,6 +208,16 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                       );
                     })}
                   </div>
+                )}
+                {visibleCount < (selected.posters?.length ?? 0) && (
+                  <button
+                    type="button"
+                    className="cv-focus cv-btn-secondary rounded px-2 py-1"
+                    disabled={!!busy}
+                    onClick={() => setVisibleCount(n => n + 10)}
+                  >
+                    加载更多海报
+                  </button>
                 )}
               </div>
             </div>
@@ -259,8 +279,8 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     );
   }
 
-  const notice = !enabled
-    ? '未配置 TMDB Key，可在评分设置中填写。'
+  const notice = enabled === null ? '正在检查 TMDB 服务…'
+    : !enabled ? (allowPersonalKey ? '未配置 TMDB Key，可在评分设置中填写。' : '本站暂未启用 TMDB 或服务不可用。')
     : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
 
   return (
@@ -274,6 +294,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         <input
           autoFocus
           type="search"
+          maxLength={100}
           value={query}
           onChange={event => setQuery(event.target.value)}
           placeholder={enabled ? '输入中文或英文片名检索 TMDB' : '检索示范片库中的片名、导演或年份'}

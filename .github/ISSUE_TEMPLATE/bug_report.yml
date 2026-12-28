@@ -1,0 +1,24 @@
+name: 缺陷报告
+description: 报告可复现的功能或显示问题
+body:
+  - type: markdown
+    attributes:
+      value: 请勿提交 Key、请求头、HAR 或真实榜单。安全问题请按 SECURITY.md 私下报告。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本、系统、浏览器和屏幕尺寸
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 使用示范数据的复现步骤
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果
+    validations:
+      required: true

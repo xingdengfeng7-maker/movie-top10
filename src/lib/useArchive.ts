@@ -61,7 +61,10 @@ export function useArchive(initial: Archive) {
     });
   }, []);
 
-  const [status, setStatus] = useState<Status>('已保存');
+  // 新编辑首次渲染时，写入 effect 可能尚未运行。只为已提交的那份快照显示“已保存”。
+  const [writeState, setWriteState] = useState<AppStateSnapshot | Exclude<Status, '已保存'>>(initial.snapshot);
+  const status: Status = typeof writeState === 'string' ? writeState
+    : writeState === snapshot ? '已保存' : '保存中';
   const saved = useRef(initial);
   const pending = useRef<AppStateSnapshot | null>(null);
   const writing = useRef(false);
@@ -73,7 +76,7 @@ export function useArchive(initial: Archive) {
     pending.current = next;
     if (writing.current) return;
     writing.current = true;
-    setStatus('保存中');
+    setWriteState('保存中');
     try {
       while (pending.current) {
         const target: AppStateSnapshot = pending.current;
@@ -82,10 +85,10 @@ export function useArchive(initial: Archive) {
         await saveSnapshot(target, revision);
         saved.current = { snapshot: target, revision: revision + 1 };
       }
-      setStatus('已保存');
+      setWriteState(saved.current.snapshot);
     } catch (error) {
       blocked.current = error instanceof ConflictError;
-      setStatus(blocked.current ? '保存冲突' : '保存失败');
+      setWriteState(blocked.current ? '保存冲突' : '保存失败');
     } finally {
       writing.current = false;
     }

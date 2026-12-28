@@ -7,8 +7,10 @@ dist-ssr/
 
 # Local environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+.vercel/
+.api-tests/
 
 # Testing artifacts
 test-results/
