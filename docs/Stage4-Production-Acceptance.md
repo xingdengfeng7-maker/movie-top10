@@ -1,8 +1,22 @@
-# Stage 4 生产验收与回滚
+# Stage 4–5 生产验收与回滚
 
 ## 当前结论
 
-Stage 4.1–4.5 完成本地实现和发布前合规验收。尚未创建远程仓库、运行托管 CI、链接或部署 Vercel，也未验证真实平台的缓存、日志和 WAF。公开前需要完成下方在线检查。
+Stage 4.1–4.5 已完成本地实现和发布前合规验收。Stage 5 已完成 GitHub 建仓、首轮 CI 和分支保护。Vercel 验收进度见下表。v1.0.0 标签和 Release 暂缓，待单独授权。
+
+## Stage 5 上线记录
+
+| 环节 | 结果与证据（2026-12-28，北京时间） |
+| --- | --- |
+| 推送前复核 | 6 个提交、180 个可达 Git 对象均未命中本地现用 Key。复看 13 份历史 PNG，未见凭据或私人档案。仅跟踪空白环境示例，未跟踪本地环境文件、测试录像或平台配置目录。 |
+| GitHub | [公开仓库](https://github.com/xingdengfeng7-maker/movie-top10) 的默认分支为 main，首推 [405fae0](https://github.com/xingdengfeng7-maker/movie-top10/commit/405fae067de4fe9e48662c50d0f7dfedf48d3d57)。[首次 push 的 verify](https://github.com/xingdengfeng7-maker/movie-top10/actions/runs/52305460111) 全部步骤通过，使用 Node.js 24、模拟数据和构建占位值，无真实 TMDB 凭据。 |
+| 仓库保护 | 回读确认 Secret Scanning 和推送保护已开启，检查时未关闭警报 0 条。main 要求 PR、分支保持最新且 GitHub Actions 的 verify 通过，审批人数 0，管理员同样适用，禁止强推和删除。 |
+| 本地补充复核 | 无 Key 生产包在本机 Chromium 中通过示范检索、关于弹窗、内嵌 SVG 结构和英文声明核查，刷新前后 JSON 一致。三条目导出 2016 × 2700，新增示范海报按 64 × 96 取样，RGB 平均绝对差 1.86（阈值 15）。 |
+| Vercel Preview | 待验证。 |
+| Vercel Production | 待验证。 |
+| 回退目标 | 尚无已验收的线上部署。首次上线异常时先暂停公开访问，按文末步骤处理。 |
+
+## Stage 4 本地基线
 
 | 环节 | 本地证据 |
 | --- | --- |
@@ -31,9 +45,9 @@ Stage 4.1–4.5 完成本地实现和发布前合规验收。尚未创建远程�
 - 失败与开发版电影响应禁止缓存。429 返回 Retry-After。缓存时长是代码策略，需结合 [Vercel 缓存文档](https://vercel.com/docs/caching/cache-control-headers) 在平台复核。
 - 实例只在 Vercel 环境使用 [x-vercel-forwarded-for](https://vercel.com/docs/headers/request-headers) 中的合法 IP，其他情况共用本地计数。固定窗口最多记录 4096 个来源，超出后拒绝新来源。重启、扩容、多区域和边缘缓存会改变实际计数，浏览器来源元数据也可被非浏览器客户端省略。该限制无法保证全局配额。
 
-## 待授权的上线检查
+## 上线检查
 
-以下步骤尚未执行。远程仓库、推送、平台配置和对外发布都须另获授权。
+本轮授权范围为公开建仓、推送、仓库保护、通过 PR 合并验收记录和必要修复、无 Key Preview，以及免费 WAF 覆盖全部代理入口后的 Production 部署。实体设备结果另记。
 
 - [x] 完成 Stage 4.5 本地 TMDB 品牌合规核查：使用官方批准的 `blue_short` SVG 原样本地托管，应用内入口（顶栏「关于」、页脚「数据来源 · TMDB」、检索与海报选择提示）及完整英文声明已就绪；实体设备仍待按[设备清单](Stage4-Device-Checklist.md)验收。
 - [ ] 复核 Git 历史、暂存文件、截图和构建产物。确认没有真实 Key、环境文件、个人档案与测试录像。启用可用的 GitHub 密钥扫描和分支保护。检查首轮 CI 及 PR 的 verify 结果，禁止将真实凭据传给工作流。
