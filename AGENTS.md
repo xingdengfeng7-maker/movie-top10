@@ -18,6 +18,10 @@
 
 ## 2. 阶段接力分工（Antigravity × Codex）
 
+**v1.0.0 已于 2026-12-28 正式发布。** [正式网站](https://movie-top10.vercel.app) · [GitHub Release v1.0.0](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0) · [发布说明](docs/Release-Notes-v1.0.0.md)
+
+发布标签 `v1.0.0` 指向 `4e7a17b`。正式站部署自 `405fae0`，两次提交之间仅更新了[生产验收记录](docs/Stage4-Production-Acceptance.md)。本次使用 Vercel CLI 部署，未开启 Git 自动部署。iPhone Safari 和中低端 Android Chrome 的真机验收待补，结果记录在[设备清单](docs/Stage4-Device-Checklist.md)。
+
 每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build`、`npm run check:secrets`、`npm run test:api`、`npm run test:e2e` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
 
 | 阶段 | 主力工具 | 交付范围 | 状态 |
@@ -25,8 +29,9 @@
 | Stage 1 | Antigravity | Vite + React + TS + Tailwind 骨架、MIT 许可、`.env.example`、`AGENTS.md`、v2.1 纸媒刊物主工作台（双榜/多年度、方案 A 横条、直操六维雷达图、自定义步进与权重、悬停微操作、`@dnd-kit` 拖拽换位、本地示范检索/手动上传海报、导出预览视图、本地 `localStorage` 持久化） | 已完成 |
 | Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 已完成 |
 | Stage 3 | Antigravity | 统一 TMDB 检索/选海报/录入/设置/导出弹窗纸媒质感与焦点态、手机/触摸端微操作与海报提示可达性优化、三段式固定弹窗防遮挡与 `Esc` 关闭、雷达浮标防触屏挡路、跨视口与满榜 2× PNG 实测验收、`docs/screenshots/` 7 张实拍截图、完整中文 `README.md` 与 3 项新增视觉/交互 E2E 用例 | 已完成 |
-| Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 本地已完成，未推送或部署 |
-| Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 本地已完成，未推送或部署 |
+| Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 已完成 |
+| Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 已完成 |
+| Stage 5 | Codex | GitHub 公开建仓、CI 与分支保护、无 Key Preview、WAF 限流、Production 部署与正式域名回归、注释标签及 GitHub Release | v1.0.0 已正式发布，真机验收待补 |
 
 ---
 
@@ -39,9 +44,9 @@
 
 ```text
 docs/
-├── Stage4-Production-Acceptance.md # 本地结果、上线门槛与回滚步骤
+├── Stage4-Production-Acceptance.md # 本地与正式域名验收结果、部署 ID 与回滚步骤
 ├── Stage4-Device-Checklist.md      # 设备验收清单
-├── Release-Notes-v1.0.0.md        # 未发布草稿
+├── Release-Notes-v1.0.0.md        # v1.0.0 正式发布说明
 └── screenshots/
     ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
     ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）
@@ -110,7 +115,7 @@ README.md                         # 完整中文使用文档、TMDB 配置说明
 7. **旧档与并发**：保留 `movie-top10-state-v1` 旧原文，IndexedDB 中的 `revision` 仅用于事务冲突检测，不写入 v1 JSON。加载完成前禁止自动保存。版本冲突后暂停写入并允许下载本页副本。备份恢复须先完整校验，成功后清空旧历史。
 8. **历史与输入**：每年度每榜独立保留最近 30 步，一次拖动合并为一步，输入控件内保留浏览器原生撤销。编辑控件与保存状态均不得进入净版。
 9. **代理与测试**：生产使用同源 `/tmdb-api` 和 `/tmdb-img`。公开路径和内部 Function 路径必须共用 GET 白名单与防滥用策略，禁止任意 URL、上游重定向或透传请求头。配置状态只返回布尔值，错误统一脱敏且禁止缓存。实例限流无法保证跨实例配额，公开前核验 WAF、用量与回滚方案。
-10. **上线边界**：CI 和 E2E 隔离真实凭据，以模拟响应验证检索。真实联网、本地生产包、Vercel 和实体设备结果分开记录。未经用户明确授权禁止创建远程仓库、推送、链接或部署 Vercel、创建标签或发布 Release。完成 Stage 4.5 的署名核查后再安排公开上线。
+10. **上线边界**：CI 和 E2E 隔离真实凭据，以模拟响应验证检索。真实联网、本地生产包、Vercel 和实体设备结果分开记录。未经用户明确授权禁止创建远程仓库、推送、链接或部署 Vercel、创建标签或发布 Release。后续上线前复核 TMDB 署名。保留已发布的 `v1.0.0` 标签及其指向。
 
 ---
 

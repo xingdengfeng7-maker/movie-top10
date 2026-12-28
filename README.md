@@ -1,6 +1,8 @@
 # 年度电影十佳与十烂 · Annual Film Archive
 
-一个克制、耐看、可多年复用且支持高清导出分享的年度电影个人刊物工作台。采用纸媒杂志横条排版、无滑块直操六维雷达图与本地 IndexedDB 持久化，帮助你从上到下编排每年十佳与十烂电影、撰写短评并导出 2× 净版长图。
+[正式网站](https://movie-top10.vercel.app) · [GitHub Release v1.0.0](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0) · [发布说明](docs/Release-Notes-v1.0.0.md)
+
+**v1.0.0 已于 2026-12-28 正式发布。** 打开网站即可按年份编排十佳与十烂电影，用六维雷达图评分、撰写短评，并导出 2× PNG 长图。榜单保存在当前浏览器中，换设备或浏览器前请先备份 JSON。
 
 ---
 
@@ -30,7 +32,7 @@
 
 ![关于与数据来源弹窗](docs/screenshots/about-attribution-modal.png)
 
-### 手机端工作台（390×844）
+### 手机端工作台（模拟视口 390×844）
 
 ![手机端工作台](docs/screenshots/mobile-workbench.png)
 
@@ -100,7 +102,9 @@ npm run preview
 
 **本地生产预览**先执行 `npm run build`，再运行 `npm run preview`。预览和生产包都不显示个人 Key 输入框，也不读取浏览器旧 Key。检索时向 `/tmdb-api/status` 查询站点是否配置，接口只返回布尔标志。无配置或上游故障时仍可用示范片库、手动录入和本地上传。
 
-**Vercel 上线准备**使用仓库根目录、Vite、Node.js 24.x 和 `dist`。授权上线后仅向受信的 Production 环境添加敏感变量 `TMDB_API_KEY`，Preview 与 GitHub Actions 均无需真实 Key。禁止使用 `VITE_` 前缀存放生产凭据。纯静态托管只有本地功能，在线检索需要同源后端。
+**正式网站**已在 Vercel 上线，可直接检索 TMDB，无需填写个人 Key。发布时使用仓库根目录、Vite 和 Node.js 24.x，执行 `npm ci`、`npm run build`，输出目录为 `dist`。
+
+**自行部署**时，仅在受信的 Production 环境将 `TMDB_API_KEY` 配置为敏感变量。Preview 与 GitHub Actions 均不使用真实 Key。禁止使用 `VITE_` 前缀存放生产凭据。
 
 | 公开路径 | 用途 |
 | --- | --- |
@@ -109,7 +113,7 @@ npm run preview
 | `/tmdb-api/movie/:id` | 年份、导演、类型和官方海报，每次展示 10 版 |
 | `/tmdb-img/:size/:file` | 仅提供 w185 和 w780 海报，选用后压缩到本地 |
 
-Vite 与两个 Vercel Functions 共享校验和上游传输代码。代理没有用户登录限制，实例限流只能缓解滥用。公开前按[生产验收与回滚清单](docs/Stage4-Production-Acceptance.md)复核限流、密钥、署名与实际平台行为。换域名会切换浏览器存储空间，请先备份 JSON，再在新域名导入。
+Vite 与两个 Vercel Functions 共享校验和上游传输代码。正式站的电影和海报代理共用一条 WAF 规则，每个 IP 每分钟限 90 次请求。自行部署时请参照[生产验收与回滚记录](docs/Stage4-Production-Acceptance.md)核对公开路径和函数入口的限流、密钥配置与署名。
 
 ---
 
@@ -210,8 +214,8 @@ npm run test:e2e
 
 ## 已知限制
 
-- **TMDB 联网验证边界**：默认 Playwright 回归使用模拟响应。另在 Stage 4.4 本地 Chromium 使用真实 Key 验证了《盗梦空间》的中英文片名搜索、年份、导演和类型补全、切换官方海报、刷新恢复及 2× PNG 导出。两次检索均由中文接口返回结果，未触发英文接口兜底。
-- **真实移动设备边界**：跨视口验收基于桌面 Playwright 模拟视口（`1440×900`、`1280×800`、`1024×768`、`768×1024`、`390×844`、`375×812`），尚未在物理 iPhone Safari / Android Chrome 真机上实测触摸拖动、软键盘与相册保存。
+- **TMDB 联网验证**　正式站已验证《盗梦空间》的中英文片名搜索、详情补全、第二批海报选择、刷新恢复、JSON 备份及 2× PNG 导出。两次搜索均由中文接口返回结果，英文接口兜底由模拟测试覆盖。
+- **真机验收待补**　Playwright 已覆盖 Chromium、Firefox、WebKit 和 6 档模拟视口。iPhone Safari 与中低端 Android Chrome 的触控、软键盘、长图保存和内存表现仍待按[设备清单](docs/Stage4-Device-Checklist.md)实测。
 - **纯静态托管限制**：静态部署需自行配置等效的 `/tmdb-api` 与 `/tmdb-img` 代理才能启用在线检索与 TMDB 海报导出。
 - **大图导出限制**：浏览器 Canvas 存在高度与像素总量上限；极长短评的满榜导出若触发限制，可改用 **打印 / 存为 PDF**。
 - **个人 Key 安全边界**：只有本地开发版支持填写，浏览器存储不具备服务端级保密性。详见[安全说明](SECURITY.md)和[贡献指南](CONTRIBUTING.md)。
