@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-Stage 4.1–4.5 已完成本地实现和发布前合规验收。Stage 5 已完成 GitHub 建仓、首轮 CI 和分支保护。Vercel 验收进度见下表。v1.0.0 标签和 Release 暂缓，待单独授权。
+2026-12-28，[年度电影十佳与十烂](https://movie-top10.vercel.app)已在 Vercel 上线。Stage 5 的 GitHub CI、无 Key Preview 和正式域名回归通过。实体设备仍按[设备清单](Stage4-Device-Checklist.md)单独验收。v1.0.0 标签和 Release 暂缓，待单独授权。
 
 ## Stage 5 上线记录
 
@@ -12,9 +12,20 @@ Stage 4.1–4.5 已完成本地实现和发布前合规验收。Stage 5 已完�
 | GitHub | [公开仓库](https://github.com/xingdengfeng7-maker/movie-top10) 的默认分支为 main，首推 [405fae0](https://github.com/xingdengfeng7-maker/movie-top10/commit/405fae067de4fe9e48662c50d0f7dfedf48d3d57)。[首次 push 的 verify](https://github.com/xingdengfeng7-maker/movie-top10/actions/runs/52305460111) 全部步骤通过，使用 Node.js 24、模拟数据和构建占位值，无真实 TMDB 凭据。 |
 | 仓库保护 | 回读确认 Secret Scanning 和推送保护已开启，检查时未关闭警报 0 条。main 要求 PR、分支保持最新且 GitHub Actions 的 verify 通过，审批人数 0，管理员同样适用，禁止强推和删除。 |
 | 本地补充复核 | 无 Key 生产包在本机 Chromium 中通过示范检索、关于弹窗、内嵌 SVG 结构和英文声明核查，刷新前后 JSON 一致。三条目导出 2016 × 2700，新增示范海报按 64 × 96 取样，RGB 平均绝对差 1.86（阈值 15）。 |
-| Vercel Preview | 待验证。 |
-| Vercel Production | 待验证。 |
-| 回退目标 | 尚无已验收的线上部署。首次上线异常时先暂停公开访问，按文末步骤处理。 |
+| PR 检查 | [验收文档 PR #1](https://github.com/xingdengfeng7-maker/movie-top10/pull/1) 的[首轮 verify](https://github.com/xingdengfeng7-maker/movie-top10/actions/runs/52308267598) 全绿。后续文档更新的检查见该 PR。 |
+| 构建与来源 | 从 405fae0 导出 Git 快照，按 Git 换行规则比对 73 个跟踪文件，未带入本地环境文件。CLI 链接 movie-top10 后从同一快照分别部署 Preview 和 Production。根目录、Vite、Node.js 24.x、npm ci、npm run build、dist。未配置 Git 自动部署，后续推送不会自动更新线上版本。 |
+| 首次部署限制 | 依据 [Vercel CLI 首次部署规则](https://vercel.com/docs/cli/deploy#prod)，新项目首次 Preview 被拒。经单独确认，以 `--prod --skip-domain` 上传空白静态页 `dpl_68QmwXkuDBvZApTfg6rTVgvfr1Y9`，无函数、无 Key、未分配正式域名。应用首次部署为下列 Preview。 |
+| 无 Key Preview · 21:57 | [受保护的预览站](https://movie-top10-i80cotwpk-movie-d45b.vercel.app) · [部署详情](https://vercel.com/movie-d45b/movie-top10/47F6DFBuXgUR8NxpAAr9GDVfAjAg) · `dpl_47F6DFBuXgUR8NxpAAr9GDVfAjAg`。两个函数均已打包。状态只返回 `{"configured":false}`，有效检索和详情返回 503。示范检索、刷新恢复、署名及 2× PNG 通过。测试后撤销临时自动化访问授权，保留部署保护。 |
+| WAF · 上线前 | [Hobby 限额](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#limits)允许 1 条限流规则。发布并回读确认项目规则 `TMDB API and posters` 已启用。按 IP 共享 60 秒固定窗口 90 次，超出执行 rate_limit。三个前缀按 OR 匹配，分别为 `/tmdb-api/`、`/tmdb-img/`、`/api/tmdb`。最后一个同时覆盖 `/api/tmdb` 和 `/api/tmdb-image`。海报和检索共享额度，后续需观察 429 和上游用量。未开通付费功能，未在线压测。 |
+| Production · 22:01 | [正式站点](https://movie-top10.vercel.app) · [部署详情](https://vercel.com/movie-d45b/movie-top10/6GqajjFpUb8ykZoX8Phu2NjEezRn) · `dpl_6GqajjFpUb8ykZoX8Phu2NjEezRn`。仅在 WAF 生效后写入 TMDB_API_KEY，回读类型 sensitive、唯一目标 production。两个 Node Functions 均在 iad1，状态只返回 `{"configured":true}`。 |
+| 回退目标 | 当前线上基线为 405fae0 对应的上述 Production 部署。后续版本回归时可回退至该部署。首次上线没有更早的可用业务版本。当前版本异常时先限制接口或暂停公开访问，移除生产变量后用 405fae0 重新构建并按无 Key Preview 的结果验收。空白部署仅用于初始化。 |
+
+### 正式域名回归（22:02–22:04）
+
+- Chromium 独立会话中，Inception 与盗梦空间分别命中 13 条、3 条结果。两次均命中中文数据，未触发英文补全。影片 27205 的详情显示 2010 年、克里斯托弗·诺兰、动作 / 科幻 / 犯罪。按前端比例筛选并去重后有 88 张候选海报。加载第二批，选择第 16 版（780 × 1170），保存后刷新，前后 JSON 备份逐字节一致。
+- 测试页能打开关于弹窗。TMDB 标志解码成功，内嵌 SVG 的元素、属性和样式与本地 blue_short 一致。英文声明逐字匹配 “This product uses the TMDB API but is not endorsed or certified by TMDB.”。2× PNG 为 2016 × 2700，新增海报区域按 64 × 96 取样得到 4629 种颜色，RGB 平均绝对差 5.64，低于阈值 15。控制台错误和海报响应错误均为 0。
+- Preview 10 次、Production 8 次受控接口检查均返回 JSON。公开和直接函数状态为 200，非法语言、无效 ID、非法海报尺寸及多余参数为 400，POST 状态接口为 405。状态和所有失败响应均为 no-store，未返回静态 HTML。正式站复查两组检索、详情和 JPEG 海报均为缓存 HIT，两组查询结果不同。
+- 页面资源、浏览器请求与响应头、控制台和 JSON 备份未检出当前密钥。Vercel 本次生产部署检查覆盖 70 行构建输出、60 条请求记录和 43 条函数调用记录，均未命中当前值或常见密钥查询字面量。运行时日志查询返回 0 条。结论限于检查时可见的记录，未留存原始平台日志。
 
 ## Stage 4 本地基线
 
@@ -50,12 +61,12 @@ Stage 4.1–4.5 已完成本地实现和发布前合规验收。Stage 5 已完�
 本轮授权范围为公开建仓、推送、仓库保护、通过 PR 合并验收记录和必要修复、无 Key Preview，以及免费 WAF 覆盖全部代理入口后的 Production 部署。实体设备结果另记。
 
 - [x] 完成 Stage 4.5 本地 TMDB 品牌合规核查：使用官方批准的 `blue_short` SVG 原样本地托管，应用内入口（顶栏「关于」、页脚「数据来源 · TMDB」、检索与海报选择提示）及完整英文声明已就绪；实体设备仍待按[设备清单](Stage4-Device-Checklist.md)验收。
-- [ ] 复核 Git 历史、暂存文件、截图和构建产物。确认没有真实 Key、环境文件、个人档案与测试录像。启用可用的 GitHub 密钥扫描和分支保护。检查首轮 CI 及 PR 的 verify 结果，禁止将真实凭据传给工作流。
-- [ ] Vercel 选仓库根目录、Vite、Node.js 24.x、npm ci、npm run build 和 dist。先验证无 Key 的 Preview。检查两个函数均已打包，四条公开 URL 不返回静态 HTML。禁止向不可信分支注入生产变量。
-- [ ] 公开前按套餐核对 [WAF 限流](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)。优先对 /tmdb-api/* 和 /api/tmdb 合并按 IP 限流，起始可用每分钟 90 次，按正常使用量调整。另覆盖 /tmdb-img/* 和 /api/tmdb-image，监控流量、429、上游额度、函数调用与费用。若平台规则不足，评估共享限流存储或暂缓启用在线检索。
-- [ ] 仅在 Production 的服务端敏感变量填写 TMDB_API_KEY。变更后重新部署可信代码，确认 /tmdb-api/status 仅返回 configured 标志。检查前端资源、请求、控制台、JSON 备份和平台日志，禁止保存含凭据的取证材料。
-- [ ] 实际域名上重复中英文搜索、详情补全、第二批海报选择、刷新恢复及 2× PNG 像素验证。核对同源图片响应、缓存命中及隔离，确认失败不缓存。用少量受控请求确认非法参数和方法被拒绝，限流压测只用本地替身。
-- [ ] 记录域名、提交、CI、部署 ID、检查时间、异常和回退目标。未经单独授权不打标签或创建 Release。
+- [x] 核查 Git 历史、暂存差异、截图和构建产物，验证首轮 CI、PR 检查和仓库保护。
+- [x] 确认无 Key Preview 的两个函数、四条重写和示范降级。
+- [x] 发布项目级 WAF 规则，确认四类入口均已覆盖。
+- [x] 仅向 Production 配置敏感变量，部署可信快照并检查客户端和可用日志。
+- [x] 完成正式域名搜索、海报、恢复、PNG、署名、缓存和错误响应复验。
+- [x] 记录域名、提交、CI、部署 ID、检查时间、异常和回退目标。
 
 ## 回滚
 
