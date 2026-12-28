@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Undo2, Redo2 } from 'lucide-react';
+import { useArchive } from '@/lib/useArchive';
 import {
   DndContext,
   KeyboardSensor,
@@ -40,13 +42,11 @@ import {
   downloadSnapshotJson,
   loadSnapshot,
   parseSnapshotJson,
-  saveSnapshot,
+  type Archive,
 } from '@/lib/storage';
 import type {
-  AppStateSnapshot,
   DimensionKey,
   ListMode,
-  RankSlot,
   ScoringSettings,
   ThemeMode,
   ViewMode,
@@ -54,9 +54,28 @@ import type {
 import type { MovieSearchResult } from '@/types/search';
 
 export function App() {
-  const [snapshot, setSnapshot] = useState<AppStateSnapshot>(() =>
-    loadSnapshot(),
-  );
+  const [initial, setInitial] = useState<Archive>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    loadSnapshot().then(data => {
+      if (mounted) setInitial(data);
+    }).catch(reason => {
+      if (mounted) setError(reason?.message || '浏览器存储不可用');
+    });
+    return () => { mounted = false; };
+  }, []);
+  if (initial) return <Workbench initial={initial} />;
+  return <main className="theme-light app-root p-8 text-center text-sm">
+    {error ? <div role="alert">
+      无法加载档案，原始数据已保留。请检查浏览器存储并刷新。{error}
+      <button className="ml-3 underline" onClick={() => location.reload()}>重试</button>
+    </div> : '正在读取年度档案…'}
+  </main>;
+}
+
+function Workbench({ initial }: { initial: Archive }) {
+  const { snapshot, setSnapshot, updateActiveSlots, restore, travel, canUndo, canRedo, status, retry } = useArchive(initial);
   const [viewMode, setViewMode] = useState<ViewMode>('edit');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pickerState, setPickerState] = useState<{
@@ -74,12 +93,23 @@ export function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 2400);
+    }, 3600);
   }, []);
 
   useEffect(() => {
-    saveSnapshot(snapshot);
-  }, [snapshot]);
+    if (settingsOpen || pickerState.open || viewMode !== 'edit') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
+      if (event.target instanceof HTMLElement &&
+        (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      travel(key === 'y' || event.shiftKey);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pickerState.open, settingsOpen, travel, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -115,27 +145,6 @@ export function App() {
     [activeSlots, snapshot.scoring.dimensions],
   );
 
-  const updateActiveSlots = useCallback(
-    (updater: (prev: RankSlot[]) => RankSlot[]) => {
-      setSnapshot((prev) => {
-        const board = prev.boards[prev.activeYear];
-        const nextSlots = updater(board[prev.activeMode]);
-        return {
-          ...prev,
-          boards: {
-            ...prev.boards,
-            [prev.activeYear]: {
-              ...board,
-              [prev.activeMode]: nextSlots,
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        };
-      });
-    },
-    [],
-  );
-
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -164,10 +173,11 @@ export function App() {
     index: number,
     key: DimensionKey,
     value: number,
+    group?: object,
   ) => {
     updateActiveSlots((slots) =>
       slots.map((slot, i) => {
-        if (i !== index || !slot.movie) return slot;
+        if (i !== index || !slot.movie || slot.movie.scores[key] === value) return slot;
         return {
           ...slot,
           movie: {
@@ -176,15 +186,17 @@ export function App() {
           },
         };
       }),
+      group,
     );
   };
 
-  const handleReviewChange = (index: number, review: string) => {
+  const handleReviewChange = (index: number, review: string, group: object) => {
     updateActiveSlots((slots) =>
       slots.map((slot, i) => {
         if (i !== index || !slot.movie) return slot;
         return { ...slot, movie: { ...slot.movie, review } };
       }),
+      group,
     );
   };
 
@@ -298,14 +310,19 @@ export function App() {
     try {
       const text = await file.text();
       const parsed = parseSnapshotJson(text);
-      if (!parsed) {
-        showToast('导入失败：JSON 格式或权重配置无效');
-        return;
-      }
-      setSnapshot(parsed);
-      showToast('已恢复备份数据');
-    } catch {
-      showToast('读取备份文件失败');
+      restore(parsed);
+      showToast('已载入备份数据');
+    } catch (error) {
+      showToast(`导入失败 · ${error instanceof Error ? error.message : '无法读取文件'}`);
+    }
+  };
+
+  const backup = () => {
+    try {
+      downloadSnapshotJson(snapshot);
+      showToast('已导出 JSON 备份');
+    } catch (error) {
+      showToast(`备份失败 · ${error instanceof Error ? error.message : '无法下载文件'}`);
     }
   };
 
@@ -352,9 +369,18 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
+      {(status === '保存冲突' || status === '保存失败') && (
+        <div className="no-print text-center p-2 text-sm text-[var(--cv-err)]" role="alert">
+          {status === '保存冲突' ? '其他标签页已更新档案，已暂停保存。请下载本页副本后刷新。'
+            : '保存失败，请检查浏览器存储空间。'}
+          <button className="underline mx-2" onClick={backup}>下载本页副本</button>
+          {status === '保存失败' && <button className="underline" onClick={retry}>重试保存</button>}
+        </div>
+      )}
       <main className="max-w-[1040px] mx-auto px-3 sm:px-4 py-6 sm:py-8">
         {viewMode === 'export' ? (
           <ExportBoardView
+            key={`${snapshot.activeYear}-${snapshot.activeMode}-${snapshot.theme}-${snapshot.scoring.scoreStep}`}
             year={snapshot.activeYear}
             mode={snapshot.activeMode}
             theme={snapshot.theme}
@@ -381,10 +407,14 @@ export function App() {
               filledCount={filledCount}
               averageScore={avgScore}
               onSortByScore={handleSortByScore}
-              onExportJson={() => {
-                downloadSnapshotJson(snapshot);
-                showToast('已导出 JSON 备份');
-              }}
+              onExportJson={backup}
+              editorTools={<div className="flex items-center gap-1 text-[var(--cv-muted)]">
+                <span role="status" className="mr-1">{status}</span>
+                <button title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={!canUndo}
+                  className="p-1 disabled:opacity-30" onClick={() => travel(false)}><Undo2 size={15} /></button>
+                <button title="重做 (Ctrl+Y)" aria-label="重做" disabled={!canRedo}
+                  className="p-1 disabled:opacity-30" onClick={() => travel(true)}><Redo2 size={15} /></button>
+              </div>}
               onImportJson={handleImportJson}
               onClearBoard={handleClearBoard}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -422,11 +452,11 @@ export function App() {
                             initialTab: 'search',
                           })
                         }
-                        onReviewChange={(review) =>
-                          handleReviewChange(index, review)
+                        onReviewChange={(review, group) =>
+                          handleReviewChange(index, review, group)
                         }
-                        onScoreChange={(key, value) =>
-                          handleScoreChange(index, key, value)
+                        onScoreChange={(key, value, group) =>
+                          handleScoreChange(index, key, value, group)
                         }
                       />
                     ) : (
@@ -507,7 +537,7 @@ export function App() {
 
       {toast && (
         <div
-          className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-md text-xs shadow-lg"
+          role="status" className="no-print pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-md text-xs shadow-lg"
           style={{
             backgroundColor: 'var(--cv-text)',
             color: 'var(--cv-surface)',

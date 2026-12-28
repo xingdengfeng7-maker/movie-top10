@@ -1,0 +1,130 @@
+import { z } from 'zod';
+import { buildFallbackPoster } from './demo-posters';
+import type { MovieSearchResult, PosterOption } from '@/types/search';
+
+const LOCAL_KEY = 'movie-top10-tmdb-key';
+export const hasServerKey = __TMDB_CONFIGURED__;
+
+export function readPersonalKey() {
+  try {
+    return localStorage.getItem(LOCAL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function savePersonalKey(key: string) {
+  if (key.trim()) localStorage.setItem(LOCAL_KEY, key.trim());
+  else localStorage.removeItem(LOCAL_KEY);
+}
+
+export function hasTmdbKey() {
+  return hasServerKey || !!readPersonalKey();
+}
+
+class ApiError extends Error {}
+
+async function request<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, signal: AbortSignal) {
+  const response = await fetch('/tmdb-api/' + path + '?' + new URLSearchParams(params), {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    headers: hasServerKey ? {} : { 'X-TMDB-Key': readPersonalKey() },
+    credentials: 'omit',
+    redirect: 'error',
+  });
+  if (response.status === 401 || response.status === 403) throw new ApiError('TMDB 授权失败，请检查设置中的 Key');
+  if (response.status === 429) throw new ApiError('TMDB 请求过于频繁，请稍后再试');
+  if (!response.ok) throw new Error();
+  return schema.parse(await response.json());
+}
+
+async function localized<T>(load: (language: string) => Promise<T>, incomplete: (value: T) => boolean, signal: AbortSignal) {
+  let zh: T | undefined;
+  try {
+    zh = await load('zh-CN');
+    if (!incomplete(zh)) return { zh };
+  } catch (error) {
+    if (signal.aborted || error instanceof ApiError) throw error;
+  }
+  try {
+    return { zh, en: await load('en-US') };
+  } catch (error) {
+    if (zh) return { zh };
+    if (error instanceof ApiError) throw error;
+    throw new Error('TMDB 暂时无法连接，请检查网络或同源代理');
+  }
+}
+
+const text = z.string().nullish();
+const film = z.object({
+  id: z.int().positive(), title: text, original_title: text, release_date: text, poster_path: text,
+});
+const results = z.object({ results: z.array(film) });
+const detail = film.extend({
+  genres: z.array(z.object({ name: z.string() })).optional(),
+  credits: z.object({ crew: z.array(z.object({ job: z.string(), name: z.string() })) }).optional(),
+  images: z.object({ posters: z.array(z.object({
+    file_path: z.string(), width: z.number(), height: z.number(), iso_639_1: text,
+  })) }).optional(),
+});
+
+function imagePath(path?: string | null, size = 'w185') {
+  return path && /^\/[\w-]+\.[a-z]+$/i.test(path) ? '/tmdb-img/' + size + path : '';
+}
+
+export async function searchMovies(query: string, signal: AbortSignal): Promise<MovieSearchResult[]> {
+  const { zh, en } = await localized(
+    language => request('search/movie', { query, language }, results, signal),
+    data => !data.results.length || data.results.some(item => !item.title), signal,
+  );
+  const list = zh?.results.length ? zh.results : en?.results ?? [];
+  return list.map(item => {
+    const fallback = en?.results.find(other => other.id === item.id);
+    const title = item.title || fallback?.title || item.original_title || '未命名电影';
+    return {
+      source: 'tmdb', externalId: String(item.id), title,
+      originalTitle: item.original_title || fallback?.original_title || '',
+      year: (item.release_date || fallback?.release_date || '').slice(0, 4),
+      director: '', genre: '',
+      posterUrl: imagePath(item.poster_path || fallback?.poster_path) || buildFallbackPoster(title),
+    };
+  });
+}
+
+function directors(data?: z.infer<typeof detail>) {
+  return data?.credits?.crew.filter(person => person.job === 'Director').map(person => person.name).join(' / ');
+}
+
+export async function movieDetails(item: MovieSearchResult, signal: AbortSignal): Promise<MovieSearchResult> {
+  const { zh, en } = await localized(
+    language => request('movie/' + item.externalId, {
+      language, append_to_response: 'credits,images', include_image_language: 'zh,en,null',
+    }, detail, signal),
+    data => !data.title || !data.release_date || !directors(data) || !data.genres?.length || !data.images?.posters.length,
+    signal,
+  );
+  const posters = new Map<string, PosterOption>();
+  const add = (path?: string | null, language?: string | null) => {
+    if (!path || !imagePath(path) || posters.has(path)) return;
+    posters.set(path, { id: path, previewUrl: imagePath(path), fullUrl: imagePath(path, 'w780'), language });
+  };
+  const options = [...zh?.images?.posters ?? [], ...en?.images?.posters ?? []];
+  for (const poster of options) {
+    if (Math.abs(poster.width / poster.height - 2 / 3) < 0.025) add(poster.file_path, poster.iso_639_1);
+  }
+  for (const path of [zh?.poster_path, en?.poster_path]) {
+    if (!options.some(p => p.file_path === path)) add(path);
+  }
+  if (!options.length && !posters.size && item.posterUrl.startsWith('/tmdb-img/w185/')) {
+    add(item.posterUrl.slice('/tmdb-img/w185'.length));
+  }
+  const choices = [...posters.values()].sort((a, b) => Number(b.language === 'zh') - Number(a.language === 'zh'));
+  const genre = zh?.genres?.length ? zh.genres : en?.genres;
+  return {
+    ...item, title: zh?.title || en?.title || item.title,
+    originalTitle: zh?.original_title || en?.original_title || item.originalTitle,
+    year: (zh?.release_date || en?.release_date || item.year).slice(0, 4),
+    director: directors(zh) || directors(en) || '',
+    genre: genre?.map(g => g.name).join(' / ') ?? '',
+    posters: choices, posterUrl: choices[0]?.fullUrl || buildFallbackPoster(item.title),
+  };
+}

@@ -179,11 +179,10 @@ export const DEMO_POSTERS = {
 } as const;
 
 export function buildFallbackPoster(title: string): string {
-  const safeTitle = title
+  const safeTitle = title.slice(0, 12)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .slice(0, 12);
+    .replace(/>/g, '&gt;');
   const svg = `
 <svg viewBox="0 0 200 300" xmlns="http://www.w3.org/2000/svg">
   <defs>

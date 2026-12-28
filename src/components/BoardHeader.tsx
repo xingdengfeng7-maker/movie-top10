@@ -11,6 +11,7 @@ interface BoardHeaderProps {
   scoreStep: number;
   filledCount: number;
   averageScore: number | null;
+  editorTools?: React.ReactNode;
   onSortByScore: () => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
@@ -27,6 +28,7 @@ export function BoardHeader({
   scoreStep,
   filledCount,
   averageScore,
+  editorTools,
   onSortByScore,
   onExportJson,
   onImportJson,
@@ -98,9 +100,7 @@ export function BoardHeader({
             >
               {isBest ? '最佳 → 第十' : '最烂 → 第十'}
             </span>
-            <span style={{ color: 'var(--cv-faint)' }}>
-              拖动左侧序号可调整名次 · 悬停卡片右上角显现快捷微操作
-            </span>
+            {editorTools}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

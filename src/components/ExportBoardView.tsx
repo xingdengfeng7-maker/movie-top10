@@ -1,4 +1,6 @@
-import { Printer, ArrowLeft } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { exportPng } from '@/lib/export';
+import { Printer, ArrowLeft, Download } from 'lucide-react';
 import { BoardHeader } from '@/components/BoardHeader';
 import { RadarScoreCard } from '@/components/RadarScoreCard';
 import { calcBoardAverage, getDisplayDecimals } from '@/lib/scoring';
@@ -28,6 +30,22 @@ export function ExportBoardView({
   scoreStep,
   onBackToEdit,
 }: ExportBoardViewProps) {
+  const board = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function download() {
+    if (!board.current || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await exportPng(board.current, `${year}-年度电影${mode === 'best' ? '十佳' : '十烂'}.png`);
+    } catch (reason) {
+      setError(reason instanceof Error && /[\u4e00-\u9fff]/.test(reason.message)
+        ? reason.message : '导出失败，请更换海报或打印为 PDF');
+    } finally {
+      setBusy(false);
+    }
+  }
   const filledEntries = slots
     .map((slot, idx) => ({ slot, rank: idx + 1 }))
     .filter((entry) => entry.slot.movie !== null);
@@ -48,9 +66,10 @@ export function ExportBoardView({
         }}
       >
         <span>
-          净版预览已自动隐藏空名次、编辑微图标与文本框边框；Stage 2 将由 Codex 接入 `html-to-image` 2x PNG 一键下载。
+          {error ? <span role="alert" className="text-[var(--cv-err)]">{error}</span>
+            : '净版预览已隐藏空名次和编辑控件'}
         </span>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onBackToEdit}
@@ -76,11 +95,15 @@ export function ExportBoardView({
             <Printer className="w-3.5 h-3.5" />
             打印 / 存为 PDF
           </button>
+          <button type="button" disabled={busy || !filledEntries.length} onClick={download}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded border border-[var(--cv-accent)] text-[var(--cv-accent-text)] disabled:opacity-50">
+            <Download size={14} />{busy ? '正在生成长图…' : '下载 2× PNG'}
+          </button>
         </div>
       </div>
 
-      {/* TODO(Stage 2 - Codex): 接入 html-to-image 对 #export-board-root 导出 2x 高清净版 PNG */}
       <div
+        ref={board}
         id="export-board-root"
         className="rounded-lg overflow-hidden"
         style={{

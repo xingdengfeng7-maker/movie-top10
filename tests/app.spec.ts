@@ -1,0 +1,395 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first();
+const score = (page: Page) => page.getByTestId('radar-score-demo-b1-script');
+const firstMovie = (page: Page) => page.locator('.movie-card').first();
+const saved = (page: Page) => expect(page.getByText('已保存', { exact: true })).toBeVisible();
+const errors = new WeakMap<Page, string[]>();
+
+test.beforeEach(async ({ page }) => {
+  const log: string[] = [];
+  errors.set(page, log);
+  page.on('pageerror', error => log.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') log.push(message.text());
+  });
+  await page.goto('/');
+  await saved(page);
+});
+
+async function axis(page: Page, value: number, drag: boolean) {
+  const svg = firstMovie(page).locator('svg.radar-svg');
+  const { x, y } = await svg.evaluate((svg: SVGSVGElement, input) => {
+    const point = new DOMPoint(132, 103 - 4.8 * input).matrixTransform(svg.getScreenCTM()!);
+    return { x: point.x, y: point.y };
+  }, value);
+  if (!drag) return page.mouse.click(x, y);
+  await page.getByTestId('radar-handle-demo-b1-script').hover();
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 8 });
+  await page.mouse.up();
+}
+
+test('雷达图拖动、点击轴线和浮层改分，一次拖动只撤销一步', async ({ page }) => {
+  await axis(page, 4, true);
+  await expect(score(page)).toHaveText('4.0');
+  await page.keyboard.press('Control+z');
+  await expect(score(page)).toHaveText('9.0');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(score(page)).toHaveText('4.0');
+  await axis(page, 9, false);
+  await expect(score(page)).toHaveText('9.0');
+  await score(page).click();
+  await page.getByRole('spinbutton').fill('6.2');
+  await page.keyboard.press('Enter');
+  await expect(score(page)).toHaveText('6.0');
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
+});
+
+test('±0.1 吸附与加减联动，数字框跟随主题', async ({ page }) => {
+  await button(page, '±0.1').click();
+  await button(page, '暗房').click();
+  await axis(page, 6.3, true);
+  await expect(score(page)).toHaveText(/^6\.[234]$/);
+  const value = Number(await score(page).textContent());
+  await score(page).click();
+  await expect(page.getByRole('spinbutton')).toHaveCSS('background-color', 'rgb(22, 25, 31)');
+  await button(page, '−0.1').click();
+  await expect(score(page)).toHaveText((value - 0.1).toFixed(1));
+  await button(page, '+0.1').click();
+  await expect(score(page)).toHaveText(value.toFixed(1));
+});
+
+test('六维权重校验与加权总分同步', async ({ page }) => {
+  await button(page, '评分设置').click();
+  const inputs = page.getByRole('spinbutton');
+  await expect(inputs.nth(1)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await inputs.nth(1).fill('40');
+  await expect(button(page, '应用设置')).toBeDisabled();
+  await inputs.nth(2).fill('0');
+  await button(page, '应用设置').click();
+  await expect(firstMovie(page).locator('.radar-svg')).toContainText('剧本(40%)');
+  await expect(page.getByTestId('total-score-demo-b1')).toHaveText('9.2');
+});
+
+test('排名拖动、上下移与总分排序', async ({ page }) => {
+  const first = firstMovie(page);
+  const handles = page.getByTitle('按住拖动调整名次');
+  await handles.first().hover();
+  const target = (await handles.nth(1).boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 15 });
+  await expect(page.locator('[role="status"]').filter({ hasText: 'over droppable' })).toContainText('best-slot-02');
+  await page.mouse.up();
+  await expect(first.locator('h3')).toHaveText('挽救计划');
+  await first.hover();
+  await first.getByTitle('下移一位').click();
+  await expect(first.locator('h3')).toHaveText('黑暗骑士');
+  const second = page.locator('.movie-card').nth(1);
+  await second.hover();
+  await second.getByTitle('上移一位').click();
+  await expect(first.locator('h3')).toHaveText('挽救计划');
+  await button(page, '按总分降序').click();
+  await expect(first.locator('h3')).toHaveText('黑暗骑士');
+});
+
+async function imageData(page: Page, color: string) {
+  return page.evaluate(color => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 1800;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1200, 1800);
+    return canvas.toDataURL();
+  }, color);
+}
+
+test('手动录入、拒绝坏图、压缩上传、粘贴与清空', async ({ page }) => {
+  await button(page, '手动录入').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('中文片名 *').fill('测试影片');
+  const input = dialog.locator('input[type=file]');
+  const file = { name: 'local.png', mimeType: 'image/png', buffer: Buffer.from('bad') };
+  await input.setInputFiles(file);
+  await expect(dialog.getByRole('alert')).toContainText('无法解码');
+  const src = await imageData(page, 'red');
+  await input.setInputFiles({ ...file, buffer: Buffer.from(src.split(',')[1], 'base64') });
+  const preview = dialog.getByAltText('海报预览');
+  await expect(preview).toHaveAttribute('src', /^data:image\/(webp|jpeg)/);
+  await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(1500);
+  const uploaded = await preview.getAttribute('src');
+  await page.evaluate(async src => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([await (await fetch(src)).blob()], 'paste.png', { type: 'image/png' }));
+    // Firefox 不接受 ClipboardEvent 构造器中传入的文件列表。
+    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: transfer });
+    document.dispatchEvent(paste);
+  }, await imageData(page, 'blue'));
+  await expect.poll(async () => (await preview.getAttribute('src')) !== uploaded).toBe(true);
+  await button(page, '插入第 3 名').click();
+  const movie = page.locator('.movie-card').nth(2);
+  await expect(movie.locator('h3')).toHaveText('测试影片');
+  await movie.hover();
+  await movie.getByTitle('清空此名次').click();
+  await expect(page.getByText('第 3 名待填入电影')).toBeVisible();
+});
+
+async function backup(page: Page) {
+  const download = page.waitForEvent('download');
+  await button(page, '备份 JSON').click();
+  return readFile(await (await download).path(), 'utf8');
+}
+
+async function restore(page: Page, raw: string) {
+  await page.locator('input[accept="application/json"]').setInputFiles({
+    name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw),
+  });
+}
+
+test('IndexedDB 刷新可恢复，导入 JSON 清空旧历史', async ({ page }) => {
+  const review = page.locator('textarea').first();
+  await review.fill('本地档案');
+  await saved(page);
+  await page.reload();
+  await expect(review).toHaveValue('本地档案');
+  const raw = await backup(page);
+  await review.fill('临时改动');
+  await restore(page, raw);
+  await expect(review).toHaveValue('本地档案');
+  await expect(button(page, '撤销')).toBeDisabled();
+});
+
+test('无 Key 时不请求 TMDB，仍可插入示范电影', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', req => { if (req.url().includes('/tmdb-')) requests.push(req.url()); });
+  await button(page, '检索电影').click();
+  await expect(page.getByText(/未配置 TMDB/)).toBeVisible();
+  await page.getByRole('searchbox').fill('Dune');
+  await page.getByRole('dialog').getByText('沙丘 2').click();
+  await expect(page.locator('h3').last()).toHaveText('沙丘 2');
+  expect(requests).toEqual([]);
+});
+
+async function checkPng(page: Page, count: number) {
+  await button(page, '预览导出长图').click();
+  const root = page.locator('#export-board-root');
+  await expect(root.locator('article')).toHaveCount(count);
+  await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
+  await expect(button(page, '打印 / 存为 PDF')).toBeVisible();
+  const download = page.waitForEvent('download', { timeout: 15000 });
+  await button(page, '下载 2× PNG').click();
+  const png = await readFile(await (await download).path());
+  const metrics = await root.evaluate(async (node: HTMLElement, base64) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + base64;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const bounds = node.getBoundingClientRect();
+    const colors = Array.from(node.querySelectorAll('img'), poster => {
+      const rect = poster.getBoundingClientRect();
+      const pixels = ctx.getImageData(2 * (rect.x - bounds.x) + 4, 2 * (rect.y - bounds.y) + 4,
+        2 * rect.width - 8, 2 * rect.height - 8);
+      return new Set(new Uint32Array(pixels.data.buffer)).size;
+    });
+    return {
+      correctSize: img.width === node.offsetWidth * 2 && img.height === node.offsetHeight * 2,
+      colors: Math.min(...colors),
+    };
+  }, png.toString('base64'));
+  expect(metrics.correctSize).toBe(true);
+  expect(metrics.colors).toBeGreaterThan(200);
+  expect(errors.get(page)).toEqual([]);
+}
+
+test('净版导出 PNG，尺寸与海报像素正确且无控制台错误', async ({ page }) => {
+  await checkPng(page, 2);
+});
+
+test('暗房十烂满榜长图包含所有十张海报', async ({ page }) => {
+  const archive = JSON.parse(await backup(page));
+  archive.theme = 'dark';
+  archive.activeMode = 'worst';
+  const slots = archive.boards[2026].worst;
+  for (let i = 2; i < 10; i++) {
+    slots[i].movie = { ...slots[i % 2].movie, id: 'test-' + i, title: '样片 ' + i };
+  }
+  await restore(page, JSON.stringify(archive));
+  await expect(page.locator('.movie-card')).toHaveCount(10);
+  await checkPng(page, 10);
+});
+
+test('旧档原文保留，第二次启动优先读 IndexedDB', async ({ browser, page }) => {
+  const raw = (await backup(page)).replace('黑暗骑士', '旧版记录');
+  const migrated = await browser.newPage();
+  try {
+    await migrated.addInitScript(data => localStorage.setItem('movie-top10-state-v1', data), raw);
+    await migrated.goto(page.url());
+    await expect(firstMovie(migrated).locator('h3')).toHaveText('旧版记录');
+    await migrated.locator('textarea').first().fill('迁移后新增的短评');
+    await saved(migrated);
+    expect(await migrated.evaluate(() => localStorage.getItem('movie-top10-state-v1'))).toBe(raw);
+    await migrated.reload();
+    await expect(migrated.locator('textarea').first()).toHaveValue('迁移后新增的短评');
+  } finally {
+    await migrated.close();
+  }
+});
+
+test('过期标签页无法覆盖另一页的写入，可以下载副本', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await saved(other);
+  await page.locator('textarea').first().fill('已保存的内容');
+  await saved(page);
+  await other.locator('textarea').first().fill('冲突副本');
+  await expect(other.getByRole('alert')).toContainText('已暂停保存');
+  const copy = other.waitForEvent('download');
+  await button(other, '下载本页副本').click();
+  expect(await readFile(await (await copy).path(), 'utf8')).toContain('冲突副本');
+  await page.reload();
+  await expect(page.locator('textarea').first()).toHaveValue('已保存的内容');
+});
+
+test('无效版本、步进、权重、分值与槽位均不得覆盖现有榜单', async ({ page }) => {
+  const raw = await backup(page);
+  for (const [field, replacement, reason] of [
+    ['"schemaVersion": 1', '"schemaVersion": 2', '不支持此备份版本'],
+    ['"scoreStep": 0.5', '"scoreStep": 0.01', '步进不能小于'],
+    ['"scoreStep": 0.5', '"scoreStep": 6', '步进不能超过'],
+    ['"weight": 20', '"weight": 10', '六维权重总和'],
+    ['"script": 9', '"script": 12', '分值不能超过'],
+    ['best-slot-01', 'best-slot-02', '槽位 ID 重复'],
+  ]) {
+    await restore(page, raw.replace(field, replacement).replace('黑暗骑士', '错误备份'));
+    await expect(page.getByText(reason, { exact: false })).toBeVisible();
+    await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
+  }
+});
+
+test('历史按年度和榜单隔离，文本编辑保留原生快捷键', async ({ page }) => {
+  const review = page.locator('textarea').first();
+  await review.fill('第一条短评');
+  await review.press('End');
+  await review.press('a');
+  await review.press('Control+z');
+  await expect(review).toHaveValue('第一条短评');
+  await button(page, '年度十烂').click();
+  await expect(button(page, '撤销')).toBeDisabled();
+  await review.fill('十烂短评');
+  await page.getByTitle('新建年份榜单').click();
+  await button(page, '创建').click();
+  await expect(button(page, '撤销')).toBeDisabled();
+  await page.getByLabel('选择年份').selectOption('2026');
+  await button(page, '撤销').click();
+  await expect(review).not.toHaveValue('十烂短评');
+  await page.keyboard.press('Control+y');
+  await expect(review).toHaveValue('十烂短评');
+  await button(page, '年度十佳').click();
+  await expect(review).toHaveValue('第一条短评');
+  await button(page, '撤销').click();
+  await expect(review).not.toHaveValue('第一条短评');
+});
+
+test('个人 Key 不入备份，中文搜索、英文补全、过滤横图及切换海报', async ({ page }) => {
+  const key = 'local-test-only';
+  const languages: string[] = [];
+  const film = { id: 17, title: '测试样片', original_title: 'Test', poster_path: '/a.jpg' };
+  const image = await imageData(page, 'gold');
+  await page.route('**/tmdb-img/**', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64'),
+  }));
+  await page.route('**/tmdb-api/**', route => {
+    const url = new URL(route.request().url());
+    const lang = url.searchParams.get('language')!;
+    languages.push(lang);
+    expect(route.request().headers()['x-tmdb-key']).toBe(key);
+    expect(url.search).not.toContain(key);
+    if (url.pathname.endsWith('/search/movie')) return route.fulfill({ json: { results: [film] } });
+    expect(url.pathname).toBe('/tmdb-api/movie/17');
+    expect(url.searchParams.get('append_to_response')).toBe('credits,images');
+    return route.fulfill({ json: {
+      ...film, release_date: '2023-05-02', genres: [{ name: '剧情' }],
+      credits: { crew: lang === 'zh-CN' ? [] : [{ name: 'Test Director', job: 'Director' }] },
+      images: { posters: [
+        { width: 1000, height: 1500, file_path: '/a.jpg', iso_639_1: 'zh' },
+        { width: 800, height: 1200, file_path: '/b.jpg', iso_639_1: 'en' },
+        { width: 1200, height: 600, file_path: '/c.jpg' },
+      ] },
+    } });
+  });
+  await button(page, '评分设置').click();
+  await page.getByLabel(/TMDB 个人/).fill(key);
+  await button(page, '应用设置').click();
+  await page.reload();
+  await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('Test');
+  await page.getByText('测试样片').click();
+  await expect(page.getByRole('button', { name: /海报版本/ })).toHaveCount(2);
+  await button(page, '海报版本 2').click();
+  await expect(page.getByAltText('选中海报')).toHaveAttribute('src', '/tmdb-img/w780/b.jpg');
+  await button(page, '确认选用').click();
+  await expect(page.getByText('2023 / Test Director / 剧情')).toBeVisible();
+  await expect(page.getByAltText('测试样片 海报')).toHaveAttribute('src', /^data:image/);
+  expect(languages).toEqual(['zh-CN', 'zh-CN', 'en-US']);
+  expect(await backup(page)).not.toContain(key);
+});
+
+test('TMDB 限流后仍能选择示范电影', async ({ page }) => {
+  await page.route('**/tmdb-api/**', route => route.fulfill({ status: 429 }));
+  await page.evaluate(() => localStorage.setItem('movie-top10-tmdb-key', 'test-only'));
+  await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('Dune');
+  await expect(page.getByText(/请求过于频繁/)).toBeVisible();
+  await page.getByText('沙丘 2').click();
+  await expect(page.locator('h3').last()).toHaveText('沙丘 2');
+});
+
+test('每榜仅保留最近 30 步，撤销后新修改清空重做', async ({ page }) => {
+  await button(page, '±0.1').click();
+  await score(page).click();
+  const minus = button(page, '−0.1');
+  for (let i = 0; i < 31; i++) await minus.click();
+  await expect(score(page)).toHaveText('5.9');
+  await button(page, '关闭').click();
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Control+z');
+  await expect(score(page)).toHaveText('8.9');
+  await expect(button(page, '撤销')).toBeDisabled();
+  await expect(button(page, '重做')).toBeEnabled();
+  await axis(page, 3, false);
+  await expect(button(page, '重做')).toBeDisabled();
+});
+
+test('保存失败允许重试，刷新后能恢复原有编辑', async ({ page }) => {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      IDBObjectStore.prototype.put = put;
+      throw new DOMException('quota', 'QuotaExceededError');
+    };
+  });
+  await page.locator('textarea').first().fill('失败后保留');
+  await expect(page.getByRole('alert')).toContainText('保存失败');
+  await button(page, '重试保存').click();
+  await saved(page);
+  await page.reload();
+  await expect(page.locator('textarea').first()).toHaveValue('失败后保留');
+});
+
+test('旧备份中的 TMDB 海报走同源代理，坏图阻止导出并提示原因', async ({ page }) => {
+  await page.route('**/tmdb-img/**', route => route.fulfill({ contentType: 'image/jpeg', body: 'bad' }));
+  const archive = JSON.parse(await backup(page));
+  archive.boards[2026].best[0].movie.posterUrl = 'https://image.tmdb.org/t/p/w780/broken.jpg';
+  await restore(page, JSON.stringify(archive));
+  await expect(firstMovie(page).locator('img')).toHaveAttribute('src', '/tmdb-img/w780/broken.jpg');
+  await button(page, '导出预览').click();
+  await button(page, '下载 2× PNG').click();
+  await expect(page.getByRole('alert')).toContainText('海报加载失败');
+  await expect(button(page, '打印 / 存为 PDF')).toBeEnabled();
+});

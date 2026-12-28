@@ -1,5 +1,5 @@
 /**
- * 预留给 Stage 2（Codex）接入 TMDB 在线检索与多版海报选择器的类型契约。
+ * 本地目录与 TMDB 共用检索结果，远程详情额外提供海报候选。
  */
 export interface PosterOption {
   id: string;

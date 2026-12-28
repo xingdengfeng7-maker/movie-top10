@@ -1,111 +1,104 @@
+import { get, update } from 'idb-keyval';
+import { z } from 'zod';
 import { createInitialSnapshot } from '@/lib/presets';
-import { getWeightSum, validateScoreStep } from '@/lib/scoring';
+import { MAX_SCORE_STEP, MIN_SCORE_STEP } from '@/lib/scoring';
+import { normalizePosterUrl, downloadBlob } from '@/lib/image';
 import type { AppStateSnapshot } from '@/types/movie';
 
-/**
- * Stage 1 轻量 localStorage 持久化。
- * TODO(Stage 2 - Codex): 升级为 IndexedDB（idb-keyval），并自动从 STORAGE_KEY 平滑迁移；
- * 同时使用 Zod 严格校验 JSON 导入导出备份。
- */
 export const STORAGE_KEY = 'movie-top10-state-v1';
 
-export function loadSnapshot(): AppStateSnapshot {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSnapshot();
-    const parsed = JSON.parse(raw) as Partial<AppStateSnapshot>;
-    if (
-      parsed.schemaVersion !== 1 ||
-      !parsed.boards ||
-      typeof parsed.boards !== 'object' ||
-      !parsed.scoring ||
-      !Array.isArray(parsed.scoring.dimensions)
-    ) {
-      return createInitialSnapshot();
-    }
-    const validStep = validateScoreStep(parsed.scoring.scoreStep);
-    if (validStep === null || getWeightSum(parsed.scoring.dimensions) !== 100) {
-      return createInitialSnapshot();
-    }
-    const activeYear =
-      typeof parsed.activeYear === 'number' && parsed.boards[parsed.activeYear]
-        ? parsed.activeYear
-        : Number(Object.keys(parsed.boards)[0]);
-    if (!activeYear || !parsed.boards[activeYear]) {
-      return createInitialSnapshot();
-    }
-    return {
-      schemaVersion: 1,
-      activeYear,
-      activeMode: parsed.activeMode === 'worst' ? 'worst' : 'best',
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      scoring: {
-        scoreStep: validStep,
-        dimensions: parsed.scoring.dimensions,
-      },
-      boards: parsed.boards,
-    };
-  } catch {
-    return createInitialSnapshot();
+const dimension = z.enum(['script', 'av', 'narrative', 'acting', 'theme', 'completion']);
+const name = z.string().refine(value => !!value.trim(), '不能为空');
+const year = z.int().min(1900).max(2100);
+const movie = z.strictObject({
+  id: name,
+  source: z.enum(['demo', 'manual', 'tmdb']).optional(),
+  externalId: z.string().optional(),
+  title: name,
+  originalTitle: z.string(),
+  year: z.string(),
+  director: z.string(),
+  genre: z.string(),
+  posterUrl: name.transform(normalizePosterUrl).refine(Boolean, '海报地址无效'),
+  review: z.string(),
+  scores: z.record(dimension, z.number().min(0, '分值不能低于 0').max(10, '分值不能超过 10')),
+});
+const slots = z.array(z.strictObject({ slotId: name, movie: movie.nullable() }))
+  .length(10, '每张榜单必须有 10 个槽位')
+  .refine(items => new Set(items.map(item => item.slotId)).size === items.length, '槽位 ID 重复');
+const board = z.strictObject({
+  year, best: slots, worst: slots,
+  createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+});
+const schema = z.strictObject({
+  schemaVersion: z.literal(1, '不支持此备份版本，仅支持版本 1'),
+  activeYear: year,
+  activeMode: z.enum(['best', 'worst']),
+  theme: z.enum(['light', 'dark']),
+  scoring: z.strictObject({
+    scoreStep: z.number().min(MIN_SCORE_STEP, '步进不能小于 0.05').max(MAX_SCORE_STEP, '步进不能超过 5')
+      .refine(step => Number(step.toFixed(2)) === step, '步进最多保留两位小数'),
+    dimensions: z.array(z.strictObject({
+      key: dimension, label: name, description: z.string(), weight: z.number().min(0).max(100),
+    })).length(6, '需要六个评分维度')
+      .refine(dims => new Set(dims.map(d => d.key)).size === 6, '评分维度不能重复')
+      .refine(dims => dims.reduce((sum, d) => sum + d.weight, 0) === 100, '六维权重总和必须为 100%'),
+  }),
+  boards: z.record(z.string().regex(/^\d{4}$/), board)
+    .refine(boards => Object.entries(boards).every(([key, b]) => Number(key) === b.year), '榜单年份与索引不符'),
+}).refine(data => !!data.boards[data.activeYear], '找不到当前年度榜单');
+
+function validate(value: unknown): AppStateSnapshot {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const reason = /[\u4e00-\u9fff]/.test(issue.message) ? issue.message : '字段缺失、类型错误或含未知内容';
+    throw new Error(`${issue.path.join('.') || '备份结构'} · ${reason}`);
   }
+  return result.data;
 }
 
-export function saveSnapshot(snapshot: AppStateSnapshot): boolean {
+export function parseSnapshotJson(raw: string): AppStateSnapshot {
+  let parsed: unknown;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-    return true;
+    parsed = JSON.parse(raw);
   } catch {
-    return false;
+    throw new Error('文件不是有效的 JSON');
   }
+  return validate(parsed);
 }
 
-export function downloadSnapshotJson(snapshot: AppStateSnapshot): void {
-  const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
-    type: 'application/json;charset=utf-8',
+export interface Archive {
+  revision: number;
+  snapshot: AppStateSnapshot;
+}
+
+export class ConflictError extends Error {}
+
+export async function loadSnapshot(): Promise<Archive> {
+  let stored = await get<Archive>(STORAGE_KEY);
+  if (stored === undefined) {
+    // 同时启动的标签页只初始化一次。保留旧原文，迁移或写入失败也不覆盖。
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const snapshot = raw === null ? createInitialSnapshot() : parseSnapshotJson(raw);
+    await update<Archive>(STORAGE_KEY, current => {
+      stored = current ?? { revision: 1, snapshot };
+      return stored;
+    });
+  }
+  if (!stored || !Number.isSafeInteger(stored.revision)) throw new Error('本地档案版本异常');
+  return { revision: stored.revision, snapshot: validate(stored.snapshot) };
+}
+
+export function saveSnapshot(snapshot: AppStateSnapshot, revision: number) {
+  // 比较与写入必须在同一个 IndexedDB readwrite 事务内完成。
+  return update<Archive>(STORAGE_KEY, current => {
+    if (current?.revision !== revision) throw new ConflictError();
+    return { revision: revision + 1, snapshot };
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `movie-top10-backup-${snapshot.activeYear}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
-export function parseSnapshotJson(rawText: string): AppStateSnapshot | null {
-  try {
-    const parsed = JSON.parse(rawText) as Partial<AppStateSnapshot>;
-    if (
-      parsed.schemaVersion !== 1 ||
-      !parsed.boards ||
-      typeof parsed.boards !== 'object' ||
-      !parsed.scoring ||
-      !Array.isArray(parsed.scoring.dimensions) ||
-      parsed.scoring.dimensions.length !== 6
-    ) {
-      return null;
-    }
-    const validStep = validateScoreStep(parsed.scoring.scoreStep);
-    if (validStep === null || getWeightSum(parsed.scoring.dimensions) !== 100) {
-      return null;
-    }
-    const years = Object.keys(parsed.boards).map(Number).filter(Number.isFinite);
-    if (years.length === 0) return null;
-    const activeYear =
-      typeof parsed.activeYear === 'number' && parsed.boards[parsed.activeYear]
-        ? parsed.activeYear
-        : years[0];
-    return {
-      schemaVersion: 1,
-      activeYear,
-      activeMode: parsed.activeMode === 'worst' ? 'worst' : 'best',
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      scoring: {
-        scoreStep: validStep,
-        dimensions: parsed.scoring.dimensions,
-      },
-      boards: parsed.boards,
-    };
-  } catch {
-    return null;
-  }
+export function downloadSnapshotJson(snapshot: AppStateSnapshot) {
+  const blob = new Blob([JSON.stringify(validate(snapshot), null, 2)], { type: 'application/json' });
+  downloadBlob(blob, `movie-top10-backup-${snapshot.activeYear}.json`);
 }

@@ -192,7 +192,7 @@ export function createInitialSnapshot(): AppStateSnapshot {
 }
 
 /**
- * Stage 1 本地演示检索目录（Stage 2 由 Codex 替换为真实 TMDB API 在线搜索）。
+ * 无检索词、未配置 Key 或在线检索失败时使用的本地目录。
  */
 export const DEMO_CATALOG: MovieSearchResult[] = [
   {

@@ -115,7 +115,6 @@ input.cv-num-input:focus,
 
 .poster-frame {
   aspect-ratio: 2 / 3;
-  width: 100%;
   overflow: hidden;
   border-radius: 4px;
   border: 1px solid var(--cv-border);
@@ -161,6 +160,14 @@ input.cv-num-input:focus,
 .movie-card:focus-within .card-micro-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+.poster-wrap {
+  width: 100%;
+}
+
+.movie-card, #export-board-root {
+  overflow-wrap: anywhere;
 }
 
 .poster-wrap .poster-hover-tip {
@@ -214,11 +221,6 @@ input.cv-num-input:focus,
     width: 100%;
     max-width: 320px;
     margin: 0 auto;
-  }
-
-  .movie-card .card-micro-actions {
-    opacity: 1;
-    pointer-events: auto;
   }
 }
 

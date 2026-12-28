@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, ArrowUp, ArrowDown, X } from 'lucide-react';
@@ -22,8 +23,8 @@ interface MovieRankRowProps {
   onMove: (direction: 'up' | 'down') => void;
   onClear: () => void;
   onPickPoster: () => void;
-  onReviewChange: (review: string) => void;
-  onScoreChange: (key: DimensionKey, value: number) => void;
+  onReviewChange: (review: string, group: object) => void;
+  onScoreChange: (key: DimensionKey, value: number, group?: object) => void;
 }
 
 export function MovieRankRow({
@@ -41,6 +42,7 @@ export function MovieRankRow({
   onReviewChange,
   onScoreChange,
 }: MovieRankRowProps) {
+  const reviewGroup = useRef({});
   const movie = slot.movie!;
   const {
     attributes,
@@ -81,7 +83,7 @@ export function MovieRankRow({
               {...attributes}
               {...listeners}
               title="按住拖动调整名次"
-              className="font-serif-display tnum text-4xl sm:text-[42px] font-bold leading-none tracking-tight cursor-grab active:cursor-grabbing select-none"
+              className="font-serif-display tnum text-4xl sm:text-[42px] font-bold leading-none tracking-tight touch-none cursor-grab active:cursor-grabbing select-none"
               style={{ color: 'var(--cv-accent)' }}
             >
               {rankLabel}
@@ -156,7 +158,7 @@ export function MovieRankRow({
                 {...listeners}
                 title="拖动排序"
                 aria-label="拖动排序"
-                className="w-6 h-6 rounded flex items-center justify-center cursor-grab active:cursor-grabbing hover:opacity-80"
+                className="w-6 h-6 rounded flex items-center justify-center touch-none cursor-grab active:cursor-grabbing hover:opacity-80"
                 style={{
                   backgroundColor: 'var(--cv-surface-2)',
                   border: '1px solid var(--cv-border)',
@@ -217,7 +219,8 @@ export function MovieRankRow({
             <div className="relative min-w-0 flex flex-col">
               <textarea
                 value={movie.review}
-                onChange={(e) => onReviewChange(e.target.value)}
+                onFocus={() => { reviewGroup.current = {}; }}
+                onChange={(e) => onReviewChange(e.target.value, reviewGroup.current)}
                 placeholder="写下你的简短评价：剧本逻辑、视听调度、表演层次或核心短板..."
                 className="cv-textarea w-full h-full min-h-[240px] rounded-md px-4 py-3.5 pb-8 text-[14.5px] leading-[1.82] resize-none"
                 style={{

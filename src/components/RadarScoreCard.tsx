@@ -22,7 +22,7 @@ interface RadarScoreCardProps {
   theme: ThemeMode;
   mode: ListMode;
   readOnly?: boolean;
-  onScoreChange?: (key: DimensionKey, value: number) => void;
+  onScoreChange?: (key: DimensionKey, value: number, group?: object) => void;
 }
 
 const RADAR = {
@@ -86,6 +86,7 @@ export function RadarScoreCard({
   readOnly = false,
   onScoreChange,
 }: RadarScoreCardProps) {
+  const dragGroup = useRef({});
   const svgRef = useRef<SVGSVGElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const popInputRef = useRef<HTMLInputElement | null>(null);
@@ -133,7 +134,7 @@ export function RadarScoreCard({
         draggingIdx,
       );
       if (scores[dim.key] !== next) {
-        onScoreChange(dim.key, next);
+        onScoreChange(dim.key, next, dragGroup.current);
       }
     };
 
@@ -177,6 +178,13 @@ export function RadarScoreCard({
     }
   }, [popover]);
 
+  // 键盘在加减按钮上触发榜单撤销时，同步未聚焦的精修框。
+  useEffect(() => {
+    if (popover && document.activeElement !== popInputRef.current) {
+      setDraftInput(formatScore(scores[popover.dim.key], scoreStep));
+    }
+  }, [popover, scores, scoreStep]);
+
   const openPopover = (
     dim: DimensionConfig,
     anchorRect: DOMRect,
@@ -204,7 +212,7 @@ export function RadarScoreCard({
   };
 
   const positionTooltip = (dim: DimensionConfig, x: number, y: number) => {
-    if (draggingIdx !== null || popover) return;
+    if (readOnly || draggingIdx !== null || popover) return;
     const tw = 250;
     const th = 72;
     let left = x + 14;
@@ -366,6 +374,7 @@ export function RadarScoreCard({
                       e.stopPropagation();
                       setPopover(null);
                       setTooltip(null);
+                      dragGroup.current = {};
                       setDraggingIdx(i);
                     }}
                   />

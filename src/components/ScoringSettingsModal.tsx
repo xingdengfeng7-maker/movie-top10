@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { hasServerKey, readPersonalKey, savePersonalKey } from '@/lib/tmdb';
 import { X } from 'lucide-react';
 import { cloneDefaultDimensions } from '@/lib/presets';
 import {
@@ -38,13 +39,20 @@ export function ScoringSettingsModal({
   onClose,
   onApply,
 }: ScoringSettingsModalProps) {
+  const [key, setKey] = useState('');
+  const [keyError, setKeyError] = useState('');
   const [stepText, setStepText] = useState(String(settings.scoreStep));
   const [draftDims, setDraftDims] = useState<DimensionConfig[]>(
     settings.dimensions,
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setKey('');
+      return;
+    }
+    setKeyError('');
+    setKey(readPersonalKey());
     setStepText(String(settings.scoreStep));
     setDraftDims(settings.dimensions.map((d) => ({ ...d })));
   }, [open, settings]);
@@ -72,6 +80,12 @@ export function ScoringSettingsModal({
 
   const handleApply = () => {
     if (!canApply || validStep === null) return;
+    try {
+      if (key !== readPersonalKey()) savePersonalKey(key);
+    } catch {
+      setKeyError('无法保存个人 Key，请检查浏览器权限');
+      return;
+    }
     onApply({
       scoreStep: validStep,
       dimensions: draftDims.map((d) => ({ ...d })),
@@ -90,7 +104,7 @@ export function ScoringSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="scoring-settings-title"
-        className="w-full max-w-lg rounded-lg overflow-hidden shadow-2xl"
+        className="w-full max-w-lg rounded-lg max-h-[95dvh] overflow-y-auto shadow-2xl"
         style={{
           backgroundColor: 'var(--cv-surface)',
           border: '1px solid var(--cv-border)',
@@ -127,6 +141,17 @@ export function ScoringSettingsModal({
         </div>
 
         <div className="p-5 space-y-5 max-h-[65vh] overflow-y-auto">
+          <section className="space-y-2 pb-4 border-b border-[var(--cv-border)] text-xs">
+            <label className="block text-sm font-semibold" htmlFor="tmdb-key">TMDB 个人 API Key（v3）</label>
+            <input id="tmdb-key" type="password" autoComplete="off" value={key}
+              placeholder="留空关闭个人 Key" onChange={event => setKey(event.target.value)}
+              className="cv-input w-full rounded px-3 py-2 bg-[var(--cv-surface-2)] border border-[var(--cv-border)]" />
+            <p className="leading-relaxed text-[var(--cv-muted)]">
+              {hasServerKey && '当前优先使用代理配置的 Key。'}
+              个人 Key 以明文保存在本浏览器的 localStorage，同源脚本可读取。检索时经本站代理发送至 TMDB，不进入榜单备份。请勿在公共设备上填写。
+            </p>
+            {keyError && <p role="alert" className="text-[var(--cv-err)]">{keyError}</p>}
+          </section>
           {/* 评分增减步进 */}
           <section
             className="pb-4 border-b"

@@ -18,12 +18,12 @@
 
 ## 2. 阶段接力分工（Antigravity × Codex）
 
-每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
+每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build`、`npm run test:e2e` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
 
 | 阶段 | 主力工具 | 交付范围 | 状态 |
 | --- | --- | --- | --- |
 | Stage 1 | Antigravity | Vite + React + TS + Tailwind 骨架、MIT 许可、`.env.example`、`AGENTS.md`、v2.1 纸媒刊物主工作台（双榜/多年度、方案 A 横条、直操六维雷达图、自定义步进与权重、悬停微操作、`@dnd-kit` 拖拽换位、本地示范检索/手动上传海报、导出预览视图、本地 `localStorage` 持久化） | 已完成 |
-| Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 待接手 |
+| Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 已完成 |
 | Stage 3 | Antigravity | 统一 TMDB 检索/选海报/导出弹窗纸媒质感、桌面/窄屏/深浅色实机视觉验收、`README.md` 与文档截图补齐 | 待排期 |
 
 ---
@@ -33,18 +33,22 @@
 - **框架**：Vite 6 + React 19 + TypeScript（`strict: true`）
 - **样式**：Tailwind CSS v3 + CSS Variables（`.theme-light` / `.theme-dark` 显式声明 `color-scheme`）+ `lucide-react`
 - **拖拽**：`@dnd-kit/core` + `@dnd-kit/sortable` + `@dnd-kit/utilities`
-- **Stage 2 拟引入**：`idb-keyval`、`zod`、`html-to-image`、`@playwright/test`
+- **持久化、校验、导图与回归**：`idb-keyval`、`zod`、`html-to-image`、`@playwright/test`
 
 ```text
 src/
 ├── types/
 │   ├── movie.ts                  # 年度榜单、槽位、电影条目、六维配置与快照 Schema
-│   └── search.ts                 # 预留 TMDB 搜索结果与多版海报选择类型契约
+│   └── search.ts                 # 本地目录与 TMDB 搜索结果与多版海报选择类型契约
 ├── lib/
 │   ├── scoring.ts                # 步进校验、无浮点尾数吸附、加权总分与均分计算
 │   ├── demo-posters.ts           # 纯本地 UTF-8 安全 Base64 SVG 示范海报生成器
 │   ├── presets.ts                # 默认方案一六维权重、初始 1–10 槽位与演示片库
-│   └── storage.ts                # Stage 1 localStorage 持久化与 JSON 导入导出（Stage 2 升级为 IndexedDB + Zod）
+│   ├── storage.ts                # Zod v1 快照校验、旧档迁移、IndexedDB 事务写入、JSON 备份
+│   ├── useArchive.ts             # 保存队列与状态、按年度和榜单隔离的撤销与重做
+│   ├── tmdb.ts                   # 本地 Key、双语搜索、详情补全与官方海报筛选
+│   ├── image.ts                  # 海报地址校验、限长边压缩与文件下载
+│   └── export.ts                 # 等待字体与海报解码、2× 长图导出及失败处理
 ├── components/
 │   ├── TopBar.tsx                # 紧凑顶栏（年份、十佳/十烂、编辑/导出、浅/深、步进快捷切换、评分设置）
 │   ├── BoardHeader.tsx           # 纸媒刊头与编辑辅助条（按分数辅助排序、JSON 备份、清空榜、预览导出）
@@ -52,11 +56,17 @@ src/
 │   ├── MovieRankRow.tsx          # 方案 A 杂志横条卡片（拖拽句柄隔离、悬停海报换图、单简洁文本框）
 │   ├── EmptyRankSlot.tsx         # 固定 1–10 空名次检索引导条（支持作为拖拽目标）
 │   ├── ScoringSettingsModal.tsx  # 评分步进与六维权重自定义弹窗（实时校验总和 = 100%）
-│   ├── MoviePickerModal.tsx      # 双标签电影录入弹窗（检索片目 / 手动录入与本地上传海报）
-│   └── ExportBoardView.tsx       # 独立净版导出预览容器（#export-board-root，Stage 2 接入 2x PNG）
+│   ├── MoviePickerModal.tsx      # 检索与手动录入弹窗，支持本地上传与粘贴海报
+│   ├── MovieSearch.tsx           # 防抖检索、示范目录降级、预览和选择海报
+│   └── ExportBoardView.tsx       # 独立净版导出预览容器（#export-board-root、2× PNG 与打印）
 ├── App.tsx                       # 主工作台（@dnd-kit 排序、多年度切换、状态持久化、Toast）
 ├── index.css                     # 纸媒/暗房语义变量、color-scheme、隐藏 number 原生箭头
+├── vite-env.d.ts                 # Vite 类型与代理配置标记
 └── main.tsx                      # 应用入口
+
+vite.config.ts                    # 同源 TMDB API / 图片代理，转发时注入环境 Key
+playwright.config.ts              # 独立 e2e 模式、Chromium / Firefox / WebKit
+tests/app.spec.ts                 # 交互、数据迁移、冲突、检索和 PNG 像素回归
 ```
 
 ---
@@ -69,6 +79,9 @@ src/
 4. **密钥零泄露**：禁止在源码、`README.md` 或 Git 历史中硬编码真实 `TMDB_API_KEY`。开发期优先读取 `.env.local` 的 `VITE_TMDB_API_KEY` 配合 Vite `server.proxy`（`/tmdb-api`、`/tmdb-img`）；如支持网页设置填写个人 Key，必须仅保存在用户本地浏览器并明确提示风险。未配置 Key 时必须优雅降级为本地上传/手动录入。
 5. **持久化与导出防跨域（Stage 2）**：升级为 IndexedDB（`idb-keyval`）时需平滑迁移 Stage 1 的 `movie-top10-state-v1` `localStorage` 数据；`html-to-image` 导出 2x PNG 时，所有外链 TMDB 海报必须走同源 `/tmdb-img` 代理或 DataURL 载入并等待解码完成，杜绝 Canvas CORS 污染白图。
 6. **Schema 向前兼容**：修改 `AppStateSnapshot` / `YearBoard` 时必须维护 `schemaVersion` 并编写迁移逻辑，确保往年 JSON 备份可安全导入。
+7. **旧档与并发**：保留 `movie-top10-state-v1` 旧原文，IndexedDB 中的 `revision` 仅用于事务冲突检测，不写入 v1 JSON。加载完成前禁止自动保存。版本冲突后暂停写入并允许下载本页副本。备份恢复须先完整校验，成功后清空旧历史。
+8. **历史与输入**：每年度每榜独立保留最近 30 步，一次拖动合并为一步，输入控件内保留浏览器原生撤销。编辑控件与保存状态均不得进入净版。
+9. **代理与测试**：`.env.local` 的 `VITE_TMDB_API_KEY` 仅由 Vite 代理读取，浏览器只接收配置标记。网页个人 v3 Key 经 `X-TMDB-Key` 传给同源代理，禁止进入档案、备份、日志或截图。静态部署需另配等效代理。E2E 使用独立模式隔离环境 Key，以模拟响应验证检索，真实联网和实机结果需另行记录。
 
 ---
 
@@ -96,6 +109,9 @@ src/
 npm run typecheck
 npm run lint
 npm run build
+npm run test:e2e
 ```
+
+首次运行测试前执行 `npx playwright install chromium firefox webkit` 安装缺少的浏览器。测试服务使用 `127.0.0.1:5195`，不复用日常开发服务。
 
 Commit 消息遵循 Conventional Commits（如 `feat:`、`fix:`、`refactor:`、`test:`、`docs:`、`chore:`）。
