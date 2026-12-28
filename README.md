@@ -26,6 +26,10 @@
 
 ![评分设置弹窗](docs/screenshots/scoring-settings-modal.png)
 
+### 关于与数据来源弹窗（TMDB 官方署名）
+
+![关于与数据来源弹窗](docs/screenshots/about-attribution-modal.png)
+
 ### 手机端工作台（390×844）
 
 ![手机端工作台](docs/screenshots/mobile-workbench.png)
@@ -194,10 +198,20 @@ npm run test:e2e
 
 ---
 
+## 数据来源与 TMDB 署名
+
+本项目的电影在线检索与官方 `2:3` 海报数据由 [The Movie Database (TMDB)](https://www.themoviedb.org) 提供。应用内「关于」（顶栏）及工作台页脚「数据来源 · TMDB」入口均完整展示 TMDB 官方批准的 `blue_short` Logo（原样本地托管于 `src/assets/tmdb-logo-short.svg`，未改色、未重绘、未拉伸或旋转，并置于品牌深蓝底板保证浅/深双主题对比度）及以下官方要求的英文声明：
+
+> This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+中文说明：本项目通过同源代理调用 TMDB API 获取电影元数据与海报，但并非 TMDB 官方产品，亦未获得 TMDB 的认可、背书或认证。
+
+---
+
 ## 已知限制
 
-- **TMDB 联网验证边界**：默认 Playwright 回归使用模拟响应。另在本地 Chromium 使用真实 Key 验证了《盗梦空间》的中英文片名搜索、年份、导演和类型补全、切换官方海报、刷新恢复及 2× PNG 导出。两次检索均由中文接口返回结果，此次未触发英文接口兜底。
-- **真实移动设备边界**：跨视口验收基于桌面 Playwright 模拟视口（`1440×900`、`1280×800`、`768×1024`、`390×844`、`375×812`），尚未在物理 iPhone / Android 真机上实测触摸拖动与软键盘交互。
+- **TMDB 联网验证边界**：默认 Playwright 回归使用模拟响应。另在 Stage 4.4 本地 Chromium 使用真实 Key 验证了《盗梦空间》的中英文片名搜索、年份、导演和类型补全、切换官方海报、刷新恢复及 2× PNG 导出。两次检索均由中文接口返回结果，未触发英文接口兜底。
+- **真实移动设备边界**：跨视口验收基于桌面 Playwright 模拟视口（`1440×900`、`1280×800`、`1024×768`、`768×1024`、`390×844`、`375×812`），尚未在物理 iPhone Safari / Android Chrome 真机上实测触摸拖动、软键盘与相册保存。
 - **纯静态托管限制**：静态部署需自行配置等效的 `/tmdb-api` 与 `/tmdb-img` 代理才能启用在线检索与 TMDB 海报导出。
 - **大图导出限制**：浏览器 Canvas 存在高度与像素总量上限；极长短评的满榜导出若触发限制，可改用 **打印 / 存为 PDF**。
 - **个人 Key 安全边界**：只有本地开发版支持填写，浏览器存储不具备服务端级保密性。详见[安全说明](SECURITY.md)和[贡献指南](CONTRIBUTING.md)。

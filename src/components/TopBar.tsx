@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SlidersHorizontal, Plus, Moon, Sun } from 'lucide-react';
+import { SlidersHorizontal, Plus, Moon, Sun, Info } from 'lucide-react';
 import { formatStep } from '@/lib/scoring';
 import type { ListMode, ThemeMode, ViewMode } from '@/types/movie';
 
@@ -17,6 +17,7 @@ interface TopBarProps {
   onThemeChange: (theme: ThemeMode) => void;
   onStepPreset: (step: number) => void;
   onOpenSettings: () => void;
+  onOpenAbout: () => void;
 }
 
 const STEP_PRESETS = [0.1, 0.5, 1];
@@ -35,6 +36,7 @@ export function TopBar({
   onThemeChange,
   onStepPreset,
   onOpenSettings,
+  onOpenAbout,
 }: TopBarProps) {
   const [addingYear, setAddingYear] = useState(false);
   const [yearInput, setYearInput] = useState(String(activeYear - 1));
@@ -300,6 +302,17 @@ export function TopBar({
                 <span>纸媒</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAbout}
+            title="关于与数据来源"
+            className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded whitespace-nowrap cursor-pointer"
+            style={{ color: 'var(--cv-muted)' }}
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>关于</span>
           </button>
         </div>
       </div>

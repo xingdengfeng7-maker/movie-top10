@@ -26,7 +26,7 @@
 | Stage 2 | Codex | TMDB API 在线检索（Vite proxy `/tmdb-api` + `/tmdb-img`、本地 Key 兼容、多版海报选择器、无 Key 降级）、本地上传 & `Ctrl+V` 贴图压缩、`idb-keyval`（IndexedDB）持久化与 `localStorage` 平滑迁移、Zod JSON 导入导出校验、按榜隔离 Undo/Redo、`html-to-image` 2x 净版 PNG 导图硬化、Playwright E2E 回归测试 | 已完成 |
 | Stage 3 | Antigravity | 统一 TMDB 检索/选海报/录入/设置/导出弹窗纸媒质感与焦点态、手机/触摸端微操作与海报提示可达性优化、三段式固定弹窗防遮挡与 `Esc` 关闭、雷达浮标防触屏挡路、跨视口与满榜 2× PNG 实测验收、`docs/screenshots/` 7 张实拍截图、完整中文 `README.md` 与 3 项新增视觉/交互 E2E 用例 | 已完成 |
 | Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 本地已完成，未推送或部署 |
-| Stage 4.5 | Antigravity | 应用内 TMDB 来源与官方标志、署名文案、双主题跨视口验收、截图和文档同步 | 待接手 |
+| Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 本地已完成，未推送或部署 |
 
 ---
 
@@ -48,9 +48,12 @@ docs/
     ├── radar-score-popover.png       # 雷达图分值精修浮层（1280×800，±0.1）
     ├── tmdb-search-poster-picker.png # TMDB 模拟检索与多版海报选择器
     ├── scoring-settings-modal.png    # 评分设置弹窗（个人 Key / 步进 / 权重）
+    ├── about-attribution-modal.png   # 关于与数据来源弹窗（TMDB 官方 Logo 与英文声明）
     ├── mobile-workbench.png          # 手机端工作台（390×844）
     └── export-preview-light.png      # 净版导出长图预览（1440×900）
 src/
+├── assets/
+│   └── tmdb-logo-short.svg       # 原样保存的 TMDB 官方批准 blue_short SVG 标志
 ├── types/
 │   ├── movie.ts                  # 年度榜单、槽位、电影条目、六维配置与快照 Schema
 │   └── search.ts                 # 本地目录与 TMDB 搜索结果与多版海报选择类型契约
@@ -71,7 +74,9 @@ src/
 │   ├── EmptyRankSlot.tsx         # 固定 1–10 空名次检索引导条（支持作为拖拽目标）
 │   ├── ScoringSettingsModal.tsx  # 评分步进与六维权重自定义弹窗（实时校验总和 = 100%）
 │   ├── MoviePickerModal.tsx      # 检索与手动录入弹窗，支持本地上传与粘贴海报
-│   ├── MovieSearch.tsx           # 防抖检索、示范目录降级、预览和选择海报
+│   ├── MovieSearch.tsx           # 防抖检索、示范目录降级、预览、分批海报选择与 TMDB 来源标识
+│   ├── AboutModal.tsx            # 关于与数据来源弹窗（TMDB 官方署名与隐私提醒）
+│   ├── TmdbLogo.tsx              # TMDB 官方 SVG 标志封装（统一品牌深蓝底板保证对比度）
 │   └── ExportBoardView.tsx       # 独立净版导出预览容器（#export-board-root、2× PNG 与打印）
 ├── App.tsx                       # 主工作台（@dnd-kit 排序、多年度切换、状态持久化、Toast）
 ├── index.css                     # 纸媒/暗房语义变量、color-scheme、隐藏 number 原生箭头

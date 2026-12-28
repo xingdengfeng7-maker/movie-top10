@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Loader2, Search, X } from 'lucide-react';
+import { TmdbLogo } from '@/components/TmdbLogo';
 import { buildFallbackPoster } from '@/lib/demo-posters';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
@@ -210,15 +211,27 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                   </div>
                 )}
                 {visibleCount < (selected.posters?.length ?? 0) && (
-                  <button
-                    type="button"
-                    className="cv-focus cv-btn-secondary rounded px-2 py-1"
-                    disabled={!!busy}
-                    onClick={() => setVisibleCount(n => n + 10)}
-                  >
-                    加载更多海报
-                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="tnum text-[11px]" style={{ color: 'var(--cv-faint)' }}>
+                      已显示 {Math.min(visibleCount, selected.posters?.length ?? 0)} / {selected.posters?.length ?? 0} 版
+                    </span>
+                    <button
+                      type="button"
+                      className="cv-focus cv-btn-secondary rounded px-3 py-1.5 cursor-pointer disabled:opacity-45"
+                      disabled={!!busy}
+                      onClick={() => setVisibleCount(n => n + 10)}
+                    >
+                      加载更多海报
+                    </button>
+                  </div>
                 )}
+                <div
+                  className="flex flex-wrap items-center gap-2 pt-2 border-t text-[11px]"
+                  style={{ borderColor: 'var(--cv-border-subtle)', color: 'var(--cv-faint)' }}
+                >
+                  <TmdbLogo size="sm" />
+                  <span>数据与海报由 TMDB 提供（非官方认证）</span>
+                </div>
               </div>
             </div>
           </div>
@@ -320,18 +333,19 @@ export function MovieSearch({ onSelect, onManual }: Props) {
 
       <p
         role="status"
-        className="flex items-center gap-1.5 rounded px-3 py-2 leading-relaxed"
+        className="flex flex-wrap items-center gap-2 rounded px-3 py-2 leading-relaxed"
         style={{
           backgroundColor: 'var(--cv-surface-2)',
           border: error ? '1px solid var(--cv-err)' : '1px dashed var(--cv-border-strong)',
           color: error ? 'var(--cv-err)' : 'var(--cv-muted)',
         }}
       >
-        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+        {(busy || enabled === null) && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+        {online.length > 0 && !busy && <TmdbLogo size="sm" />}
         <span>
           {busy ||
             (online.length
-              ? `TMDB 在线结果（共 ${online.length} 部）· 选择电影后可预览多版海报`
+              ? `TMDB 在线结果（共 ${online.length} 部）· 数据由 TMDB 提供（非官方认证），选择电影后可预览多版海报`
               : `${notice} 当前显示示范片库，可切换至手动录入。`)}
         </span>
       </p>

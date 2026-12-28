@@ -1,8 +1,14 @@
 # v1.0.0 发布说明草稿
 
-尚未发布，版本号待确认。发布前需完成 Stage 4.5、线上验收与发布授权。
+尚未发布，版本号待确认。Stage 4.5 已完成本地 TMDB 品牌合规、视觉精修与截图同步；发布前仍需完成线上部署验收、真机复核与发布授权。
 
 支持年度十佳与十烂、按年独立档案、六维评分、TMDB 检索及官方海报选择、手动上传与净版 PNG 导出。
+
+## 数据来源
+
+> This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+电影在线检索与官方 `2:3` 海报数据由 [The Movie Database (TMDB)](https://www.themoviedb.org) 提供（非官方认证产品）。
 
 ## 升级提醒
 

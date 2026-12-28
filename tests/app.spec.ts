@@ -519,3 +519,76 @@ test('非连续槽位保留原始排名，浅色十佳满榜含长短评可导�
   await button(page, '打印 / 存为 PDF').click();
   expect(await page.evaluate(() => (window as unknown as { __printed: number }).__printed)).toBe(1);
 });
+
+test('关于弹窗展示 TMDB 官方 Logo 与完整英文声明，支持 Esc 关闭且双主题与窄屏无溢出', async ({ page }) => {
+  const disclaimer = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+
+  for (const [width, height] of [[1024, 768], [375, 812]] as const) {
+    await page.setViewportSize({ width, height });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow, `${width}x${height} 主工作台不应出现横向溢出`).toBe(false);
+  }
+
+  // 窄屏 375x812 下从顶栏「关于」打开
+  await button(page, '关于').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const logo = dialog.getByAltText('TMDB');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(dialog.getByText(disclaimer, { exact: true })).toBeVisible();
+  await expect(dialog.locator('a[href="https://www.themoviedb.org"]').first()).toBeVisible();
+  const closeBtn = dialog.getByRole('button', { name: '关闭', exact: true });
+  const closeBox = (await closeBtn.boundingBox())!;
+  expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(812);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+
+  // 支持 Esc 关闭
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // 切换暗房深色后从页脚「数据来源 · TMDB」打开
+  await button(page, '暗房').click();
+  await button(page, '数据来源 · TMDB').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(disclaimer, { exact: true })).toBeVisible();
+  await expect(dialog.getByAltText('TMDB')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('TMDB 检索与海报选择界面展示来源标识，且净版导出不包含额外控件', async ({ page }) => {
+  const image = await imageData(page, '#1f364d');
+  await page.route('**/tmdb-img/**', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64'),
+  }));
+  await page.route('**/tmdb-api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/search/movie')) {
+      return route.fulfill({ json: { results: [{ id: 99, title: '署名测试片', original_title: 'Attr Test', poster_path: '/attr.jpg' }] } });
+    }
+    return route.fulfill({ json: {
+      id: 99, title: '署名测试片', original_title: 'Attr Test', release_date: '2026-01-01',
+      genres: [{ name: '剧情' }],
+      credits: { crew: [{ name: '测试导演', job: 'Director' }] },
+      images: { posters: [{ width: 1000, height: 1500, file_path: '/attr.jpg', iso_639_1: 'zh' }] },
+    } });
+  });
+  await page.evaluate(() => localStorage.setItem('movie-top10-tmdb-key', 'test-only'));
+  await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('Attr');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/数据由 TMDB 提供（非官方认证）/)).toBeVisible();
+  await expect(dialog.getByAltText('TMDB')).toBeVisible();
+  await dialog.getByText('署名测试片').click();
+  const detailLogo = dialog.getByAltText('TMDB');
+  await expect(detailLogo).toBeVisible();
+  await expect.poll(() => detailLogo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(dialog.getByText(/数据与海报由 TMDB 提供（非官方认证）/)).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await button(page, '导出预览').click();
+  const root = page.locator('#export-board-root');
+  await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
+  await expect(root).not.toContainText('数据来源 · TMDB');
+});

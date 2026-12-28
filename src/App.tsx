@@ -16,6 +16,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
+import { AboutModal } from '@/components/AboutModal';
 import { BoardHeader } from '@/components/BoardHeader';
 import { EmptyRankSlot } from '@/components/EmptyRankSlot';
 import { ExportBoardView } from '@/components/ExportBoardView';
@@ -106,6 +107,7 @@ function Workbench({ initial }: { initial: Archive }) {
   const { snapshot, setSnapshot, updateActiveSlots, restore, travel, canUndo, canRedo, status, retry } = useArchive(initial);
   const [viewMode, setViewMode] = useState<ViewMode>('edit');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [pickerState, setPickerState] = useState<{
     open: boolean;
     slotIndex: number;
@@ -125,7 +127,7 @@ function Workbench({ initial }: { initial: Archive }) {
   }, []);
 
   useEffect(() => {
-    if (settingsOpen || pickerState.open || viewMode !== 'edit') return;
+    if (settingsOpen || aboutOpen || pickerState.open || viewMode !== 'edit') return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof HTMLElement &&
@@ -137,7 +139,7 @@ function Workbench({ initial }: { initial: Archive }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pickerState.open, settingsOpen, travel, viewMode]);
+  }, [pickerState.open, settingsOpen, aboutOpen, travel, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -395,6 +397,7 @@ function Workbench({ initial }: { initial: Archive }) {
           showToast(`已切换评分步进为 ±${formatStep(step)}`);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenAbout={() => setAboutOpen(true)}
       />
 
       {(status === '保存冲突' || status === '保存失败') && (
@@ -606,19 +609,29 @@ function Workbench({ initial }: { initial: Archive }) {
               <span>
                 在雷达图上直接拖动顶点、点击轴线或点击分值数字打分；悬停维度名查看口径释义。
               </span>
-              <span>
-                已录{' '}
-                <strong className="tnum" style={{ color: 'var(--cv-text)' }}>
-                  {filledCount} / 10
-                </strong>{' '}
-                部 · 均分{' '}
-                <strong
-                  className="tnum"
-                  style={{ color: 'var(--cv-accent-text)' }}
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  已录{' '}
+                  <strong className="tnum" style={{ color: 'var(--cv-text)' }}>
+                    {filledCount} / 10
+                  </strong>{' '}
+                  部 · 均分{' '}
+                  <strong
+                    className="tnum"
+                    style={{ color: 'var(--cv-accent-text)' }}
+                  >
+                    {avgText}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAboutOpen(true)}
+                  className="cv-focus rounded px-1.5 py-0.5 underline underline-offset-2 cursor-pointer hover:opacity-80 whitespace-nowrap"
+                  style={{ color: 'var(--cv-muted)' }}
                 >
-                  {avgText}
-                </strong>
-              </span>
+                  数据来源 · TMDB
+                </button>
+              </div>
             </footer>
           </div>
         )}
@@ -631,6 +644,13 @@ function Workbench({ initial }: { initial: Archive }) {
         mode={snapshot.activeMode}
         onClose={() => setSettingsOpen(false)}
         onApply={handleApplySettings}
+      />
+
+      <AboutModal
+        open={aboutOpen}
+        theme={snapshot.theme}
+        mode={snapshot.activeMode}
+        onClose={() => setAboutOpen(false)}
       />
 
       <MoviePickerModal

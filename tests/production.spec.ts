@@ -66,3 +66,26 @@ test('生产包只发同源无密钥请求，海报分批加载后可选用末�
   await expect(page.getByAltText('生产样片 海报')).toHaveAttribute('src', /^data:image/);
   expect(paths).toEqual(['/tmdb-api/status', '/tmdb-api/search/movie', '/tmdb-api/movie/42']);
 });
+
+test('生产包关于弹窗展示 TMDB 合规声明，评分设置隐藏个人 Key，净版导出正常', async ({ page }) => {
+  await button(page, '关于').click();
+  const about = page.getByRole('dialog');
+  await expect(about).toBeVisible();
+  const logo = about.getByAltText('TMDB');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(about.getByText('This product uses the TMDB API but is not endorsed or certified by TMDB.', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(about).toBeHidden();
+
+  await button(page, '评分设置').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.locator('#tmdb-key')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await button(page, '导出预览').click();
+  const root = page.locator('#export-board-root');
+  await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
+  await expect(button(page, '下载 2× PNG')).toBeEnabled();
+});
