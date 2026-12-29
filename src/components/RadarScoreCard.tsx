@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  adjacentScore,
   formatScore,
   formatStep,
   formatWeightedTotal,
@@ -90,6 +91,7 @@ export function RadarScoreCard({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const popInputRef = useRef<HTMLInputElement | null>(null);
+  const draftChanged = useRef(false);
 
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [popover, setPopover] = useState<PopoverState | null>(null);
@@ -141,12 +143,12 @@ export function RadarScoreCard({
     const handleUp = () => setDraggingIdx(null);
 
     window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
-    window.addEventListener('pointercancel', handleUp);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleUp, true);
     return () => {
       window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
-      window.removeEventListener('pointercancel', handleUp);
+      window.removeEventListener('pointerup', handleUp, true);
+      window.removeEventListener('pointercancel', handleUp, true);
     };
   }, [
     draggingIdx,
@@ -165,6 +167,7 @@ export function RadarScoreCard({
       if (popoverRef.current && popoverRef.current.contains(e.target as Node)) {
         return;
       }
+      popInputRef.current?.blur();
       setPopover(null);
     };
     window.addEventListener('pointerdown', onDown);
@@ -210,17 +213,20 @@ export function RadarScoreCard({
     if (top + ph > window.innerHeight - 8) {
       top = Math.max(8, anchorRect.top - ph - 8);
     }
+    draftChanged.current = false;
     setDraftInput(formatScore(scores[dim.key], scoreStep));
     setPopover({ dim, left, top });
   };
 
-  const applyPopoverValue = (raw: string | number, formatBack: boolean) => {
-    if (!popover || !onScoreChange) return;
-    const snapped = snapScore(Number(raw), scoreStep);
-    onScoreChange(popover.dim.key, snapped);
-    if (formatBack) {
-      setDraftInput(formatScore(snapped, scoreStep));
-    }
+  const commitScore = (direction?: -1 | 1) => {
+    if (!popover || !onScoreChange || (!direction && !draftChanged.current)) return;
+    const current = scores[popover.dim.key];
+    const value = draftChanged.current && draftInput !== '' && Number.isFinite(Number(draftInput))
+      ? snapScore(Number(draftInput), scoreStep) : current;
+    const next = direction ? adjacentScore(value, scoreStep, direction) : value;
+    draftChanged.current = false;
+    if (next !== current) onScoreChange(popover.dim.key, next);
+    setDraftInput(formatScore(next, scoreStep));
   };
 
   const positionTooltip = (
@@ -549,12 +555,8 @@ export function RadarScoreCard({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() =>
-                  applyPopoverValue(
-                    (Number(scores[popover.dim.key]) || 0) - scoreStep,
-                    true,
-                  )
-                }
+                onMouseDown={e => e.preventDefault()}
+                onClick={e => { commitScore(-1); e.currentTarget.focus(); }}
                 className="cv-focus cv-btn-secondary tnum h-8 px-2.5 rounded cursor-pointer font-medium"
               >
                 −{stepText}
@@ -567,16 +569,18 @@ export function RadarScoreCard({
                 step={scoreStep}
                 value={draftInput}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  const val = e.target.value;
-                  setDraftInput(val);
-                  if (val !== '') {
-                    applyPopoverValue(val, false);
-                  }
+                  draftChanged.current = true;
+                  setDraftInput(e.target.value);
                 }}
-                onBlur={() => applyPopoverValue(draftInput, true)}
+                onBlur={() => commitScore()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === 'Escape') {
-                    applyPopoverValue(draftInput, true);
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    commitScore(e.key === 'ArrowUp' ? 1 : -1);
+                  } else if (e.key === 'Enter' || e.key === 'Escape') {
+                    e.preventDefault();
+                    if (e.key === 'Enter') commitScore();
+                    draftChanged.current = false;
                     setPopover(null);
                   }
                 }}
@@ -584,12 +588,8 @@ export function RadarScoreCard({
               />
               <button
                 type="button"
-                onClick={() =>
-                  applyPopoverValue(
-                    (Number(scores[popover.dim.key]) || 0) + scoreStep,
-                    true,
-                  )
-                }
+                onMouseDown={e => e.preventDefault()}
+                onClick={e => { commitScore(1); e.currentTarget.focus(); }}
                 className="cv-focus cv-btn-secondary tnum h-8 px-2.5 rounded cursor-pointer font-medium"
               >
                 +{stepText}

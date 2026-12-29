@@ -17,6 +17,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { AboutModal } from '@/components/AboutModal';
+import { ArchiveRecovery } from '@/components/ArchiveRecovery';
+import { prepareImport, type ImportSource } from '@/lib/importArchive';
 import { BoardHeader } from '@/components/BoardHeader';
 import { EmptyRankSlot } from '@/components/EmptyRankSlot';
 import { ExportBoardView } from '@/components/ExportBoardView';
@@ -42,7 +44,7 @@ import {
 import {
   downloadSnapshotJson,
   loadSnapshot,
-  parseSnapshotJson,
+  MAX_BACKUP_BYTES,
   type Archive,
 } from '@/lib/storage';
 import type {
@@ -78,21 +80,7 @@ export function App() {
         }}
       >
         {error ? (
-          <div role="alert" className="space-y-3">
-            <p className="font-serif-display text-base font-bold" style={{ color: 'var(--cv-err)' }}>
-              无法加载本地档案
-            </p>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--cv-muted)' }}>
-              原始数据已保留。请检查浏览器存储权限后重试：{error}
-            </p>
-            <button
-              type="button"
-              className="cv-focus cv-btn-secondary px-3.5 py-1.5 rounded text-xs cursor-pointer"
-              onClick={() => location.reload()}
-            >
-              重新加载
-            </button>
-          </div>
+          <ArchiveRecovery error={error} onRecovered={setInitial} />
         ) : (
           <p className="text-xs tracking-wide" style={{ color: 'var(--cv-muted)' }}>
             正在读取年度档案…
@@ -104,7 +92,7 @@ export function App() {
 }
 
 function Workbench({ initial }: { initial: Archive }) {
-  const { snapshot, setSnapshot, updateActiveSlots, restore, travel, canUndo, canRedo, status, retry } = useArchive(initial);
+  const { snapshot, setSnapshot, updateActiveSlots, restore, restoring, travel, canUndo, canRedo, status, retry } = useArchive(initial);
   const [viewMode, setViewMode] = useState<ViewMode>('edit');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -113,7 +101,8 @@ function Workbench({ initial }: { initial: Archive }) {
     slotIndex: number;
     initialTab: PickerInitialTab;
   }>({ open: false, slotIndex: 0, initialTab: 'search' });
-  const [toast, setToast] = useState<string | null>(null);
+  const [notification, setToast] = useState<string | null>(null);
+  const toast = restoring ? '正在校验并载入档案…' : notification;
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -336,21 +325,21 @@ function Workbench({ initial }: { initial: Archive }) {
     showToast(`已切换至 ${year} 年度榜单`);
   };
 
-  const handleImportJson = async (file: File) => {
+  const handleImportJson = async (source: ImportSource) => {
     try {
-      const text = await file.text();
-      const parsed = parseSnapshotJson(text);
-      restore(parsed);
-      showToast('已载入备份数据');
+      setToast(null);
+      if (await restore(() => prepareImport(source, snapshot))) showToast('已载入备份数据');
     } catch (error) {
-      showToast(`导入失败 · ${error instanceof Error ? error.message : '无法读取文件'}`);
+      const reason = error instanceof DOMException ? '无法读写档案，请检查存储空间与权限'
+        : error instanceof Error ? error.message : '无法读取文件';
+      showToast(`导入失败 · ${reason}`);
     }
   };
 
   const backup = () => {
     try {
-      downloadSnapshotJson(snapshot);
-      showToast('已导出 JSON 备份');
+      const size = downloadSnapshotJson(snapshot);
+      showToast(size > MAX_BACKUP_BYTES ? '已下载，备份超过 128 MB，需拆分后导入' : '已导出 JSON 备份');
     } catch (error) {
       showToast(`备份失败 · ${error instanceof Error ? error.message : '无法下载文件'}`);
     }
@@ -370,7 +359,7 @@ function Workbench({ initial }: { initial: Archive }) {
   const pickerSlot = activeSlots[pickerState.slotIndex];
 
   return (
-    <div className={`app-root ${themeClass}`}>
+    <div className={`app-root ${themeClass}`} inert={restoring}>
       <TopBar
         years={years}
         activeYear={snapshot.activeYear}
@@ -469,6 +458,7 @@ function Workbench({ initial }: { initial: Archive }) {
               averageScore={avgScore}
               onSortByScore={handleSortByScore}
               onExportJson={backup}
+              onRestorePrevious={() => handleImportJson('previous')}
               editorTools={
                 <div className="flex items-center gap-2">
                   <span

@@ -15,6 +15,7 @@ interface BoardHeaderProps {
   onSortByScore: () => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
+  onRestorePrevious?: () => void;
   onClearBoard: () => void;
   onOpenSettings: () => void;
   onSwitchExport: () => void;
@@ -32,6 +33,7 @@ export function BoardHeader({
   onSortByScore,
   onExportJson,
   onImportJson,
+  onRestorePrevious,
   onClearBoard,
   onOpenSettings,
   onSwitchExport,
@@ -152,6 +154,14 @@ export function BoardHeader({
             >
               <Download className="w-3.5 h-3.5" />
               备份 JSON
+            </button>
+
+            <button
+              type="button"
+              onClick={onRestorePrevious}
+              className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
+            >
+              恢复导入前副本
             </button>
 
             <button

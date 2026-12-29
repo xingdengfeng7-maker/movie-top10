@@ -143,10 +143,31 @@ async function backup(page: Page) {
   return readFile(await (await download).path(), 'utf8');
 }
 
-async function restore(page: Page, raw: string) {
+async function selectJson(page: Page, raw: string) {
   await page.locator('input[accept="application/json"]').setInputFiles({
     name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw),
   });
+}
+
+async function restore(page: Page, raw: string) {
+  page.once('dialog', dialog => dialog.accept());
+  await selectJson(page, raw);
+  await expect(page.getByText('已载入备份数据')).toBeVisible();
+}
+
+async function seedArchive(page: Page, archive: unknown) {
+  await page.evaluate(data => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('keyval-store');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('keyval', 'readwrite');
+      tx.objectStore('keyval').put(data, 'movie-top10-state-v1');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  }), archive);
+  await page.reload();
 }
 
 test('IndexedDB 刷新可恢复，导入 JSON 清空旧历史', async ({ page }) => {
@@ -172,6 +193,274 @@ test('IndexedDB 刷新可恢复，导入 JSON 清空旧历史', async ({ page })
   await restore(page, raw);
   await expect(review).toHaveValue('本地档案');
   await expect(button(page, '撤销')).toBeDisabled();
+});
+
+test('步进 3 可往返 9、10，拒绝超精度设置', async ({ page }) => {
+  await button(page, '评分设置').click();
+  const step = page.getByRole('spinbutton').first();
+  await step.fill('0.125');
+  await expect(button(page, '应用设置')).toBeDisabled();
+  await step.fill('3');
+  await button(page, '应用设置').click();
+  await score(page).click();
+  await button(page, '+3.0').click();
+  await expect(score(page)).toHaveText('10.0');
+  await button(page, '−3.0').click();
+  await expect(score(page)).toHaveText('9.0');
+  await button(page, '关闭').click();
+  await axis(page, 10, true);
+  await expect(score(page)).toHaveText('10.0');
+  await score(page).click();
+  await page.getByRole('spinbutton').fill('0');
+  await page.keyboard.press('Enter');
+  await expect(score(page)).toHaveText('0.0');
+});
+
+test('切换步进不重算旧分，打开、清空或取消精修不新增历史', async ({ page }) => {
+  const data = JSON.parse(await backup(page));
+  data.scoring.scoreStep = 0.05;
+  data.boards[2026].best[0].movie.scores.script = 8.35;
+  await restore(page, JSON.stringify(data));
+  await button(page, '±0.5').click();
+  await score(page).click();
+  const input = page.getByRole('spinbutton');
+  await expect(input).toHaveValue('8.35');
+  await input.press('Tab');
+  await expect(score(page)).toHaveText('8.35');
+  await input.fill('');
+  await input.press('Enter');
+  await score(page).click();
+  await input.fill('2.2');
+  await input.press('Escape');
+  await expect(score(page)).toHaveText('8.35');
+  await expect(button(page, '撤销')).toBeDisabled();
+  await score(page).click();
+  await button(page, '+0.5').click();
+  await expect(score(page)).toHaveText('8.5');
+  await button(page, '关闭').click();
+  await button(page, '撤销').click();
+  await expect(score(page)).toHaveText('8.35');
+});
+
+test('取消导入保留编辑，导入前自动保存的副本可跨刷新恢复', async ({ page }) => {
+  const raw = await backup(page);
+  const review = page.locator('textarea').first();
+  await review.fill('导入前最后一次编辑');
+  const messages: string[] = [];
+  page.once('dialog', dialog => { messages.push(dialog.message()); return dialog.dismiss(); });
+  await selectJson(page, raw);
+  await expect.poll(() => messages[0]).toContain('替换全部年度');
+  expect(messages[0]).toContain('4 条电影记录');
+  await expect(review).toHaveValue('导入前最后一次编辑');
+  await expect(button(page, '撤销')).toBeEnabled();
+  await restore(page, raw);
+  await page.reload();
+  await expect(review).not.toHaveValue('导入前最后一次编辑');
+  page.once('dialog', dialog => dialog.accept());
+  await button(page, '恢复导入前副本').click();
+  await expect(review).toHaveValue('导入前最后一次编辑');
+  await expect(button(page, '撤销')).toBeDisabled();
+  await page.reload();
+  await expect(review).toHaveValue('导入前最后一次编辑');
+});
+
+test('导入主档写入失败时回滚副本、原档和历史，不误报成功', async ({ page }) => {
+  const raw = await backup(page);
+  await restore(page, raw.replace('黑暗骑士', '第一次导入'));
+  await page.locator('textarea').first().fill('保留我');
+  await saved(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'movie-top10-state-v1') {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await selectJson(page, raw.replace('黑暗骑士', '第二次导入'));
+  await expect(page.getByText(/导入失败/)).toBeVisible();
+  await expect(page.getByText('已载入备份数据')).toHaveCount(0);
+  await expect(button(page, '撤销')).toBeEnabled();
+  await page.reload();
+  await expect(page.locator('textarea').first()).toHaveValue('保留我');
+  await expect(firstMovie(page).locator('h3')).toHaveText('第一次导入');
+  page.once('dialog', dialog => dialog.accept());
+  await button(page, '恢复导入前副本').click();
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
+});
+
+test('损坏主档允许下载原文、恢复自动副本，过期恢复页不可覆盖', async ({ page, context }) => {
+  const review = page.locator('textarea').first();
+  await review.fill('自动副本中的短评');
+  await saved(page);
+  const damaged = { revision: 3, snapshot: { broken: '原始内容' } };
+  await seedArchive(page, damaged);
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.getByText('无法加载本地档案')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await button(page, '下载原始数据').click();
+  expect(JSON.parse(await readFile(await (await download).path(), 'utf8'))).toEqual(damaged);
+  page.once('dialog', dialog => dialog.accept());
+  await button(page, '恢复自动副本').click();
+  await expect(review).toHaveValue('自动副本中的短评');
+  other.once('dialog', dialog => dialog.accept());
+  await button(other, '重新初始化').click();
+  await expect(other.getByRole('alert')).toContainText('其他页面更新');
+  await page.reload();
+  await expect(review).toHaveValue('自动副本中的短评');
+});
+
+test('损坏旧档可从 JSON 恢复且保留 localStorage 原文', async ({ page, browser }) => {
+  const raw = await backup(page);
+  const other = await browser.newPage();
+  try {
+    await other.addInitScript(() => localStorage.setItem('movie-top10-state-v1', '{bad'));
+    await other.goto(page.url());
+    await expect(other.getByText('无法加载本地档案')).toBeVisible();
+    await selectJson(other, 'invalid');
+    await expect(other.getByRole('alert')).toContainText('有效的 JSON');
+    other.once('dialog', dialog => dialog.accept());
+    await selectJson(other, raw.replace('黑暗骑士', '修复成功'));
+    await expect(firstMovie(other).locator('h3')).toHaveText('修复成功');
+    expect(await other.evaluate(() => localStorage.getItem('movie-top10-state-v1'))).toBe('{bad');
+    await other.reload();
+    await expect(firstMovie(other).locator('h3')).toHaveText('修复成功');
+  } finally {
+    await other.close();
+  }
+});
+
+test('连续输入合并写入，失焦后提交最新值且不漏存', async ({ page }) => {
+  const review = page.locator('textarea').first();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'movie-top10-state-v1') {
+        const root = document.documentElement;
+        root.dataset.writes = String(Number(root.dataset.writes ?? 0) + 1);
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await review.fill('');
+  await review.pressSequentially('stage62');
+  await review.blur();
+  await saved(page);
+  await expect(page.locator('html')).toHaveAttribute('data-writes', '1');
+  await page.reload();
+  await expect(review).toHaveValue('stage62');
+});
+
+test('读取期间锁住编辑，过期导入不能覆盖其他标签页', async ({ page, context }) => {
+  const raw = await backup(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  await saved(other);
+  await page.evaluate(() => {
+    const text = File.prototype.text;
+    File.prototype.text = async function () {
+      await new Promise(resolve => window.addEventListener('read-ready', resolve, { once: true }));
+      return text.call(this);
+    };
+  });
+  await selectJson(page, raw.replace('黑暗骑士', '过期导入'));
+  await expect(page.locator('.app-root')).toHaveAttribute('inert', '');
+  await page.keyboard.press('Control+z');
+  await other.locator('textarea').first().fill('另一页已更新');
+  await saved(other);
+  page.once('dialog', dialog => dialog.accept());
+  await page.evaluate(() => window.dispatchEvent(new Event('read-ready')));
+  await expect(page.getByRole('alert')).toContainText('已暂停保存');
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
+  await other.reload();
+  await expect(other.locator('textarea').first()).toHaveValue('另一页已更新');
+});
+
+test('坏图可取消或替换为占位图，拒绝联网时不请求旧海报', async ({ page }) => {
+  const archive = JSON.parse(await backup(page));
+  const film = archive.boards[2026].best[0].movie;
+  film.posterUrl = 'data:image/png;base64,bad';
+  film.review = '保留文字';
+  const messages: string[] = [];
+  page.once('dialog', dialog => { messages.push(dialog.message()); return dialog.dismiss(); });
+  await selectJson(page, JSON.stringify(archive));
+  await expect.poll(() => messages[0]).toContain('黑暗骑士');
+  await expect(page.locator('textarea').first()).not.toHaveValue('保留文字');
+  const requests: string[] = [];
+  await page.route('**/tmdb-img/**', route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  archive.boards[2026].best[1].movie.posterUrl = 'https://image.tmdb.org/t/p/original/old.jpg';
+  page.on('dialog', dialog => {
+    messages.push(dialog.message());
+    return dialog.message().includes('联网下载') ? dialog.dismiss() : dialog.accept();
+  });
+  await selectJson(page, JSON.stringify(archive));
+  await expect(page.getByText('已载入备份数据')).toBeVisible();
+  expect(messages[2]).toContain('2 张海报');
+  expect(requests).toEqual([]);
+  await page.reload();
+  await expect(page.locator('textarea').first()).toHaveValue('保留文字');
+  await expect(firstMovie(page).locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml/);
+  await checkPng(page, 2);
+});
+
+test('超大备份在读取前拒绝，外链经同意后走同源代理并离线保存', async ({ page }) => {
+  const archive = JSON.parse(await backup(page));
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('input[accept="application/json"]')!;
+    const files = new DataTransfer();
+    files.items.add(new File(['{}'], 'too-big.json'));
+    input.files = files.files;
+    Object.defineProperty(input.files![0], 'size', { value: 129 * 1024 * 1024 });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.getByText(/超过 128 MB/)).toBeVisible();
+  const image = await imageData(page, 'gold');
+  const requests: string[] = [];
+  await page.route('**/tmdb-img/**', route => {
+    requests.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64') });
+  });
+  archive.boards[2026].best[0].movie.posterUrl = 'https://image.tmdb.org/t/p/original/old.jpg';
+  page.on('dialog', dialog => dialog.accept());
+  await selectJson(page, JSON.stringify(archive));
+  await expect(page.getByText('已载入备份数据')).toBeVisible();
+  await page.reload();
+  await expect(firstMovie(page).locator('img')).toHaveAttribute('src', /^data:image\/(webp|jpeg)/);
+  expect(requests).toEqual(['/tmdb-img/w780/old.jpg']);
+});
+
+test('自动副本存储空间不足仍能保存主档，重新初始化必须确认', async ({ page }) => {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'movie-top10-state-v1:checkpoint') {
+        document.documentElement.dataset.checkpoint = 'failed';
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await page.locator('textarea').first().fill('主档独立保存');
+  await saved(page);
+  await expect(page.locator('html')).toHaveAttribute('data-checkpoint', 'failed');
+  await page.reload();
+  await expect(page.locator('textarea').first()).toHaveValue('主档独立保存');
+  await seedArchive(page, { revision: 'invalid' });
+  page.once('dialog', dialog => dialog.dismiss());
+  await button(page, '重新初始化').click();
+  await expect(page.getByText('无法加载本地档案')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await button(page, '重新初始化').click();
+  await saved(page);
+  await page.reload();
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
 });
 
 test('无 Key 时不请求 TMDB，仍可插入示范电影', async ({ page }) => {
@@ -279,7 +568,7 @@ test('无效版本、步进、权重、分值与槽位均不得覆盖现有榜�
     ['"script": 9', '"script": 12', '分值不能超过'],
     ['best-slot-01', 'best-slot-02', '槽位 ID 重复'],
   ]) {
-    await restore(page, raw.replace(field, replacement).replace('黑暗骑士', '错误备份'));
+    await selectJson(page, raw.replace(field, replacement).replace('黑暗骑士', '错误备份'));
     await expect(page.getByText(reason, { exact: false })).toBeVisible();
     await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
   }
@@ -398,7 +687,7 @@ test('旧备份中的 TMDB 海报走同源代理，坏图阻止导出并提示�
   await page.route('**/tmdb-img/**', route => route.fulfill({ contentType: 'image/jpeg', body: 'bad' }));
   const archive = JSON.parse(await backup(page));
   archive.boards[2026].best[0].movie.posterUrl = 'https://image.tmdb.org/t/p/w780/broken.jpg';
-  await restore(page, JSON.stringify(archive));
+  await seedArchive(page, { revision: 1, snapshot: archive });
   await expect(firstMovie(page).locator('img')).toHaveAttribute('src', '/tmdb-img/w780/broken.jpg');
   await button(page, '导出预览').click();
   await button(page, '下载 2× PNG').click();

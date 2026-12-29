@@ -236,7 +236,7 @@ export function ScoringSettingsModal({
                   type="number"
                   min={0.05}
                   max={5}
-                  step={0.05}
+                  step={0.01}
                   value={stepText}
                   onChange={(e) => setStepText(e.target.value)}
                   className="cv-num-input w-16 rounded px-2 py-1 text-right tnum text-sm font-semibold"
@@ -280,7 +280,7 @@ export function ScoringSettingsModal({
 
             {validStep === null && (
               <p className="text-xs mt-1.5" style={{ color: 'var(--cv-err)' }}>
-                请输入 0.05 到 5 之间的有效步进（如 0.1、0.25、0.5 或 1）。
+                请输入 0.05 到 5 之间的步进，最多两位小数。
               </p>
             )}
           </section>

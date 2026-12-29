@@ -1,4 +1,4 @@
-import { get, update } from 'idb-keyval';
+import { createStore, get, update } from 'idb-keyval';
 import { z } from 'zod';
 import { createInitialSnapshot } from '@/lib/presets';
 import { MAX_SCORE_STEP, MIN_SCORE_STEP } from '@/lib/scoring';
@@ -6,6 +6,11 @@ import { normalizePosterUrl, downloadBlob } from '@/lib/image';
 import type { AppStateSnapshot } from '@/types/movie';
 
 export const STORAGE_KEY = 'movie-top10-state-v1';
+export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
+const store = createStore('keyval-store', 'keyval');
+const previousKey = STORAGE_KEY + ':before-import';
+const checkpointKey = STORAGE_KEY + ':checkpoint';
+const damagedKey = STORAGE_KEY + ':damaged';
 
 const dimension = z.enum(['script', 'av', 'narrative', 'acting', 'theme', 'completion']);
 const name = z.string().refine(value => !!value.trim(), '不能为空');
@@ -73,32 +78,98 @@ export interface Archive {
   snapshot: AppStateSnapshot;
 }
 
-export class ConflictError extends Error {}
+export class ConflictError extends Error {
+  constructor() { super('档案已在其他页面更新，请先下载本页副本并刷新'); }
+}
+
+function readArchive(stored: Archive | undefined): Archive {
+  if (!stored || !Number.isSafeInteger(stored.revision) || stored.revision < 1) {
+    throw new Error('本地档案版本异常');
+  }
+  return { revision: stored.revision, snapshot: validate(stored.snapshot) };
+}
 
 export async function loadSnapshot(): Promise<Archive> {
-  let stored = await get<Archive>(STORAGE_KEY);
+  let stored = await get<Archive>(STORAGE_KEY, store);
   if (stored === undefined) {
     // 同时启动的标签页只初始化一次。保留旧原文，迁移或写入失败也不覆盖。
     const raw = localStorage.getItem(STORAGE_KEY);
     const snapshot = raw === null ? createInitialSnapshot() : parseSnapshotJson(raw);
     await update<Archive>(STORAGE_KEY, current => {
-      stored = current ?? { revision: 1, snapshot };
+      stored = current === undefined ? { revision: 1, snapshot } : current;
       return stored;
-    });
+    }, store);
   }
-  if (!stored || !Number.isSafeInteger(stored.revision)) throw new Error('本地档案版本异常');
-  return { revision: stored.revision, snapshot: validate(stored.snapshot) };
+  return readArchive(stored);
 }
 
-export function saveSnapshot(snapshot: AppStateSnapshot, revision: number) {
-  // 比较与写入必须在同一个 IndexedDB readwrite 事务内完成。
-  return update<Archive>(STORAGE_KEY, current => {
-    if (current?.revision !== revision) throw new ConflictError();
-    return { revision: revision + 1, snapshot };
+// 检查版本、保留副本和替换主档不可分割。同步 put 抛错也必须回滚前面的写入。
+function commit(prepare: (current: Archive | undefined, db: IDBObjectStore) => Archive) {
+  return store('readwrite', db => new Promise<Archive>((resolve, reject) => {
+    const request = db.get(STORAGE_KEY);
+    db.transaction.onabort = () => reject(db.transaction.error);
+    request.onsuccess = () => {
+      try {
+        const next = prepare(request.result, db);
+        db.put(next, STORAGE_KEY);
+        db.transaction.oncomplete = () => resolve(next);
+      } catch (error) {
+        reject(error);
+        db.transaction.abort();
+      }
+    };
+  }));
+}
+
+export function saveSnapshot(snapshot: AppStateSnapshot, revision: number, mode: 'edit' | 'import') {
+  return commit((current, db) => {
+    if (current?.revision !== revision || !Number.isSafeInteger(revision + 1)) throw new ConflictError();
+    const next = { revision: revision + 1, snapshot };
+    if (mode === 'import') db.put(current, previousKey);
+    return next;
+  });
+}
+
+// 自动副本是可选的，不能因空间不足阻止主档保存，也不能让旧页面覆盖较新的副本。
+export function saveCheckpoint(archive: Archive) {
+  return update<Archive>(checkpointKey, previous =>
+    previous && previous.revision > archive.revision ? previous : archive, store);
+}
+
+export async function loadCopy(kind: 'previous' | 'checkpoint') {
+  const data = await get<Archive>(kind === 'previous' ? previousKey : checkpointKey, store);
+  if (data === undefined) throw new Error('没有可用的本地副本');
+  return readArchive(data).snapshot;
+}
+
+export async function downloadOriginal() {
+  const current = await get<unknown>(STORAGE_KEY, store);
+  const raw = current === undefined ? localStorage.getItem(STORAGE_KEY) : JSON.stringify(current);
+  if (raw == null) throw new Error('未找到可下载的原始档案');
+  downloadBlob(new Blob([raw], { type: 'application/json' }), 'movie-top10-original.json');
+}
+
+export function recoverSnapshot(snapshot: AppStateSnapshot) {
+  return commit((current, db) => {
+    // 恢复页面可能已过期，绝不能覆盖另一个标签页修好的档案。
+    if (current !== undefined) {
+      try {
+        readArchive(current);
+      } catch {
+        db.put(current, damagedKey);
+        const revision = Number.isSafeInteger(current?.revision) && current.revision > 0 &&
+          current.revision < Number.MAX_SAFE_INTEGER ? current.revision + 1 : Date.now();
+        return { revision, snapshot };
+      }
+      throw new ConflictError();
+    }
+    // 仅旧版 localStorage 有记录时始终保留原文。
+    return { revision: Date.now(), snapshot };
   });
 }
 
 export function downloadSnapshotJson(snapshot: AppStateSnapshot) {
   const blob = new Blob([JSON.stringify(validate(snapshot), null, 2)], { type: 'application/json' });
   downloadBlob(blob, `movie-top10-backup-${snapshot.activeYear}.json`);
+  return blob.size;
 }
