@@ -153,12 +153,13 @@ input.cv-num-input:focus,
 .radar-svg {
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   overflow: visible;
 }
 
 .radar-handle {
   cursor: grab;
+  touch-action: none;
 }
 
 .radar-dragging .radar-handle {
@@ -175,6 +176,11 @@ input.cv-num-input:focus,
 
 .radar-score-btn:hover text {
   text-decoration: underline;
+}
+
+.radar-score-btn:focus-visible rect {
+  stroke: var(--cv-accent);
+  stroke-width: 1.5;
 }
 
 /* 卡片隐形微操作 */
@@ -213,9 +219,67 @@ input.cv-num-input:focus,
   opacity: 1;
 }
 
-.modal-backdrop {
+html:has(.modal-backdrop[open]) {
+  overflow: hidden;
+}
+
+.modal-backdrop[open] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  max-height: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: transparent;
+}
+
+.modal-backdrop::backdrop {
   background: rgba(15, 15, 15, 0.44);
   backdrop-filter: blur(2px);
+}
+
+.modal-panel {
+  @apply w-full rounded-lg flex flex-col overflow-hidden shadow-2xl;
+  max-height: min(100%, 90dvh);
+  background: var(--cv-surface);
+  border: 1px solid var(--cv-border);
+  color: var(--cv-text);
+}
+
+.modal-panel .overflow-y-auto {
+  overscroll-behavior-y: contain;
+}
+
+.modal-backdrop[data-compact] > .modal-panel {
+  max-height: 100%;
+}
+
+.modal-backdrop[data-compact] > .modal-panel > :first-child {
+  padding-block: 6px;
+}
+
+.modal-backdrop[data-compact] > .modal-panel > .shrink-0:first-child h2 + p {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .modal-panel input, .cv-textarea, .score-popover input {
+    font-size: 16px;
+  }
+
+  .score-popover button, .score-popover input, .modal-panel button {
+    min-height: 36px;
+  }
+
+  .modal-panel button[aria-label="关闭弹窗"] {
+    min-width: 36px;
+  }
 }
 
 /* 响应式排版：桌面端方案 A（160px 左海报 + 拉宽点评 + 264px 雷达卡） */
@@ -262,8 +326,8 @@ input.cv-num-input:focus,
   }
 
   .movie-card .card-micro-actions button {
-    min-width: 28px;
-    min-height: 28px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .poster-wrap .poster-hover-tip {
@@ -281,8 +345,8 @@ input.cv-num-input:focus,
   }
 
   .movie-card .card-micro-actions button {
-    min-width: 28px;
-    min-height: 28px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .poster-wrap .poster-hover-tip {
@@ -290,6 +354,31 @@ input.cv-num-input:focus,
     font-size: 11px;
     padding-top: 3px;
     padding-bottom: 3px;
+  }
+}
+
+/* 窄屏把四个微操作放在排名下方，给片名和导演信息留出整行。 */
+@media (max-width: 480px) {
+  .movie-card .layout-a-grid {
+    position: relative;
+  }
+
+  .movie-card .layout-a-left {
+    min-height: 136px;
+  }
+
+  .movie-card .card-micro-actions {
+    position: absolute;
+    left: 0;
+    top: 48px;
+    display: grid;
+    grid-template-columns: repeat(2, 40px);
+    gap: 8px;
+  }
+
+  .movie-card .card-micro-actions button {
+    width: 40px;
+    height: 40px;
   }
 }
 

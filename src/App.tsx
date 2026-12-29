@@ -50,11 +50,12 @@ import {
 import type {
   DimensionKey,
   ListMode,
+  MovieDetails,
+  MovieChange,
   ScoringSettings,
   ThemeMode,
   ViewMode,
 } from '@/types/movie';
-import type { MovieSearchResult } from '@/types/search';
 
 export function App() {
   const [initial, setInitial] = useState<Archive>();
@@ -222,66 +223,31 @@ function Workbench({ initial }: { initial: Archive }) {
     );
   };
 
-  const handleSelectSearchResult = (result: MovieSearchResult) => {
+  const handleSaveMovie = (details: MovieDetails, change: MovieChange) => {
     const idx = pickerState.slotIndex;
-    const defaultBase = snapshot.activeMode === 'best' ? 8.0 : 3.0;
-    updateActiveSlots((slots) =>
-      slots.map((slot, i) => {
-        if (i !== idx) return slot;
-        const prev = slot.movie;
-        return {
-          ...slot,
-          movie: {
-            id: prev?.id ?? createId('mov'),
-            source: result.source,
-            externalId: result.externalId,
-            title: result.title,
-            originalTitle: result.originalTitle,
-            year: result.year,
-            director: result.director,
-            genre: result.genre,
-            posterUrl: result.posterUrl,
-            review: prev?.review ?? '',
-            scores: prev?.scores ?? createDefaultScores(defaultBase),
-          },
-        };
-      }),
-    );
-    showToast(`已填入第 ${idx + 1} 名：${result.title}`);
-  };
-
-  const handleSubmitManual = (payload: {
-    title: string;
-    originalTitle: string;
-    year: string;
-    director: string;
-    genre: string;
-    posterUrl: string;
-  }) => {
-    const idx = pickerState.slotIndex;
-    const defaultBase = snapshot.activeMode === 'best' ? 8.0 : 3.0;
-    updateActiveSlots((slots) =>
-      slots.map((slot, i) => {
-        if (i !== idx) return slot;
-        const prev = slot.movie;
-        return {
-          ...slot,
-          movie: {
-            id: prev?.id ?? createId('mov'),
-            source: 'manual',
-            title: payload.title,
-            originalTitle: payload.originalTitle,
-            year: payload.year,
-            director: payload.director,
-            genre: payload.genre,
-            posterUrl: payload.posterUrl,
-            review: prev?.review ?? '',
-            scores: prev?.scores ?? createDefaultScores(defaultBase),
-          },
-        };
-      }),
-    );
-    showToast(`已保存第 ${idx + 1} 名：${payload.title}`);
+    const base = snapshot.activeMode === 'best' ? 8 : 3;
+    const id = createId('mov');
+    updateActiveSlots(slots => slots.map((slot, i) => {
+      if (i !== idx) return slot;
+      const current = slot.movie;
+      const retain = change !== 'reset' ? current : null;
+      return {
+        ...slot,
+        movie: {
+          ...details,
+          id: change === 'same' && current ? current.id : id,
+          review: retain?.review ?? '',
+          scores: retain?.scores ?? createDefaultScores(base),
+        },
+      };
+    }));
+    showToast(`已保存第 ${idx + 1} 名：${details.title}`);
+    // 空位按钮在填入后被移除，将焦点交给同一名次的新海报。
+    if (!activeSlots[idx].movie) {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>(`button[data-poster-rank="${idx + 1}"]`)?.focus({ preventScroll: true });
+      });
+    }
   };
 
   const handleSortByScore = () => {
@@ -636,8 +602,7 @@ function Workbench({ initial }: { initial: Archive }) {
           theme={snapshot.theme}
           mode={snapshot.activeMode}
           onClose={() => setPickerState((prev) => ({ ...prev, open: false }))}
-          onSelectResult={handleSelectSearchResult}
-          onSubmitManual={handleSubmitManual}
+          onSave={handleSaveMovie}
         />
       )}
 

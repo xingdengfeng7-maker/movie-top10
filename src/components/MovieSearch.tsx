@@ -9,7 +9,8 @@ import type { MovieSearchResult } from '@/types/search';
 
 interface Props {
   onSelect: (item: MovieSearchResult) => void;
-  onManual: (item: Pick<MovieSearchResult, 'title' | 'originalTitle' | 'year' | 'director' | 'genre'>) => void;
+  onManual: (item: Pick<MovieSearchResult, 'title' | 'originalTitle' | 'year' | 'director' | 'genre'>
+    & Partial<Pick<MovieSearchResult, 'source' | 'externalId'>>) => void;
 }
 
 function languageLabel(code?: string | null): string {
@@ -260,6 +261,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         >
           <button
             type="button"
+            autoFocus
             disabled={!!busy}
             onClick={() => {
               setError('');

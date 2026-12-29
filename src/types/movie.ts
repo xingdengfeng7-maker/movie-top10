@@ -35,6 +35,9 @@ export interface MovieEntry {
   scores: DimensionScores;
 }
 
+export type MovieDetails = Omit<MovieEntry, 'id' | 'review' | 'scores'>;
+export type MovieChange = 'same' | 'reset' | 'keep';
+
 export interface RankSlot {
   slotId: string;
   movie: MovieEntry | null;

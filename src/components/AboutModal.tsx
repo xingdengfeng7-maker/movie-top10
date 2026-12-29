@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Modal } from './Modal';
 import { ExternalLink, X } from 'lucide-react';
 import { TmdbLogo } from '@/components/TmdbLogo';
 import type { ListMode, ThemeMode } from '@/types/movie';
@@ -14,15 +14,6 @@ const TMDB_DISCLAIMER =
   'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
 export function AboutModal({ open, theme, mode, onClose }: AboutModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const themeClass = `${theme === 'light' ? 'theme-light' : 'theme-dark'} ${
@@ -30,23 +21,8 @@ export function AboutModal({ open, theme, mode, onClose }: AboutModalProps) {
   }`;
 
   return (
-    <div
-      className={`fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4 ${themeClass}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="about-modal-title"
-        className="w-full max-w-lg rounded-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--cv-surface)',
-          border: '1px solid var(--cv-border)',
-          color: 'var(--cv-text)',
-        }}
-      >
+    <Modal titleId="about-modal-title" themeClass={themeClass} onClose={onClose}>
+      <div className="modal-panel max-w-lg">
         {/* 头部 */}
         <div
           className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 flex items-start justify-between gap-3 border-b"
@@ -195,6 +171,6 @@ export function AboutModal({ open, theme, mode, onClose }: AboutModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

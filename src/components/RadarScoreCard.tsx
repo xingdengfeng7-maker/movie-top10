@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { visibleArea, watchViewport } from '@/lib/viewport';
 import { createPortal } from 'react-dom';
 import {
   adjacentScore,
@@ -67,8 +68,13 @@ function getLabelSpec(index: number): {
 
 interface PopoverState {
   dim: DimensionConfig;
-  left: number;
-  top: number;
+  anchor: SVGGElement;
+}
+
+interface Drag {
+  pointerId: number;
+  index: number;
+  coincident: number[];
 }
 
 interface TooltipState {
@@ -87,7 +93,7 @@ export function RadarScoreCard({
   readOnly = false,
   onScoreChange,
 }: RadarScoreCardProps) {
-  const dragGroup = useRef({});
+  const drag = useRef<Drag | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const popInputRef = useRef<HTMLInputElement | null>(null);
@@ -124,41 +130,80 @@ export function RadarScoreCard({
     [scoreStep],
   );
 
-  // 拖拽顶点全局监听，确保拖出 SVG 边界依然跟手
-  useEffect(() => {
-    if (draggingIdx === null || readOnly || !onScoreChange) return;
-
-    const handleMove = (e: PointerEvent) => {
-      const dim = dimensions[draggingIdx];
-      if (!dim) return;
-      const next = svgPointToScore(
-        clientToSvgPoint(e.clientX, e.clientY),
-        draggingIdx,
-      );
-      if (scores[dim.key] !== next) {
-        onScoreChange(dim.key, next, dragGroup.current);
+  // 只接受发起拖动的主指针，捕获后越出 SVG 也可继续拖动。
+  const startDrag = (e: React.PointerEvent<SVGCircleElement>, index: number) => {
+    if (drag.current || !e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    popInputRef.current?.blur();
+    setPopover(null);
+    setTooltip(null);
+    const point = clientToSvgPoint(e.clientX, e.clientY);
+    // 低分时多个透明热区会重叠，先选距触点最近的可见顶点。
+    let distance = Infinity;
+    const zeros: number[] = [];
+    dimensions.forEach((dim, i) => {
+      const value = scores[dim.key];
+      if (value === 0) zeros.push(i);
+      const [x, y] = pt(RADAR.r * value / 10, ANGLES[i]);
+      const d = Math.hypot(x - point.x, y - point.y);
+      if (d < distance) {
+        distance = d;
+        index = i;
       }
+    });
+    drag.current = { pointerId: e.pointerId, index, coincident: zeros.includes(index) ? zeros : [] };
+    setDraggingIdx(index);
+  };
+
+  const moveDrag = (e: React.PointerEvent<SVGCircleElement>) => {
+    const active = drag.current;
+    if (!active || active.pointerId !== e.pointerId || !onScoreChange) return;
+    const point = clientToSvgPoint(e.clientX, e.clientY);
+    if (active.coincident.length > 1) {
+      // 多个 0 分顶点重合时，沿第一次向外拖动的方向锁定维度。
+      const dx = point.x - RADAR.cx;
+      const dy = point.y - RADAR.cy;
+      if (Math.hypot(dx, dy) < 3) return;
+      const projection = (i: number) => dx * Math.cos(ANGLES[i]) + dy * Math.sin(ANGLES[i]);
+      active.index = active.coincident.reduce((a, b) => projection(a) > projection(b) ? a : b);
+      active.coincident = [];
+      setDraggingIdx(active.index);
+    }
+    const dim = dimensions[active.index];
+    const next = svgPointToScore(point, active.index);
+    onScoreChange(dim.key, next, active);
+  };
+
+  const finishDrag = useCallback((pointerId?: number) => {
+    if (!drag.current || (pointerId !== undefined && pointerId !== drag.current.pointerId)) return;
+    drag.current = null;
+    setDraggingIdx(null);
+  }, []);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || readOnly) return;
+    // 部分浏览器只按整幅 SVG 判定 touch-action，拖动圆点时仍会滚页并取消指针。
+    const guardDrag = (event: TouchEvent) => {
+      const handle = event.target instanceof Element && event.target.closest('.radar-handle');
+      if (event.cancelable && (handle || drag.current)) event.preventDefault();
     };
+    svg.addEventListener('touchstart', guardDrag, { passive: false });
+    return () => svg.removeEventListener('touchstart', guardDrag);
+  }, [readOnly]);
 
-    const handleUp = () => setDraggingIdx(null);
-
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp, true);
-    window.addEventListener('pointercancel', handleUp, true);
+  useEffect(() => {
+    if (draggingIdx === null) return;
+    const cancel = () => finishDrag();
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
     return () => {
-      window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp, true);
-      window.removeEventListener('pointercancel', handleUp, true);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', cancel);
     };
-  }, [
-    draggingIdx,
-    readOnly,
-    onScoreChange,
-    dimensions,
-    scores,
-    clientToSvgPoint,
-    svgPointToScore,
-  ]);
+  }, [draggingIdx, finishDrag]);
 
   // 点击浮层外部关闭
   useEffect(() => {
@@ -170,15 +215,40 @@ export function RadarScoreCard({
       popInputRef.current?.blur();
       setPopover(null);
     };
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !popoverRef.current?.contains(event.target)) setPopover(null);
+    };
     window.addEventListener('pointerdown', onDown);
-    return () => window.removeEventListener('pointerdown', onDown);
+    window.addEventListener('focusin', onFocus);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('focusin', onFocus);
+    };
   }, [popover]);
 
-  useEffect(() => {
-    if (popover && popInputRef.current) {
-      popInputRef.current.focus();
-      popInputRef.current.select();
-    }
+  useLayoutEffect(() => {
+    const panel = popoverRef.current;
+    if (!popover || !panel) return;
+    const position = () => {
+      const area = visibleArea();
+      panel.style.maxWidth = Math.max(0, area.width - 16) + 'px';
+      panel.style.maxHeight = Math.max(0, area.height - 16) + 'px';
+      const anchor = popover.anchor.getBoundingClientRect();
+      const x = anchor.left + (anchor.width - panel.offsetWidth) / 2;
+      const maxY = area.top + area.height - panel.offsetHeight - 8;
+      const y = anchor.bottom + 8 <= maxY ? anchor.bottom + 8 : anchor.top - panel.offsetHeight - 8;
+      panel.style.left = Math.max(area.left + 8, Math.min(x, area.left + area.width - panel.offsetWidth - 8)) + 'px';
+      panel.style.top = Math.max(area.top + 8, Math.min(y, maxY)) + 'px';
+    };
+    position();
+    popInputRef.current?.focus({ preventScroll: true });
+    popInputRef.current?.select();
+    const stop = watchViewport(position);
+    window.addEventListener('scroll', position, { passive: true });
+    return () => {
+      stop();
+      window.removeEventListener('scroll', position);
+    };
   }, [popover]);
 
   // 键盘在加减按钮上触发榜单撤销时，同步未聚焦的精修框。
@@ -200,22 +270,18 @@ export function RadarScoreCard({
     };
   }, [tooltip]);
 
-  const openPopover = (
-    dim: DimensionConfig,
-    anchorRect: DOMRect,
-  ) => {
+  const openPopover = (dim: DimensionConfig, anchor: SVGGElement) => {
+    if (drag.current) return;
     setTooltip(null);
-    const pw = 204;
-    const ph = 86;
-    let left = anchorRect.left + anchorRect.width / 2 - pw / 2;
-    let top = anchorRect.bottom + 8;
-    left = Math.max(8, Math.min(window.innerWidth - pw - 8, left));
-    if (top + ph > window.innerHeight - 8) {
-      top = Math.max(8, anchorRect.top - ph - 8);
-    }
     draftChanged.current = false;
     setDraftInput(formatScore(scores[dim.key], scoreStep));
-    setPopover({ dim, left, top });
+    setPopover({ dim, anchor });
+  };
+
+  const closePopover = () => {
+    draftChanged.current = false;
+    setPopover(null);
+    popover?.anchor.focus({ preventScroll: true });
   };
 
   const commitScore = (direction?: -1 | 1) => {
@@ -351,6 +417,7 @@ export function RadarScoreCard({
                   strokeLinecap="round"
                   className="radar-axis-hit"
                   onClick={(e) => {
+                    if (drag.current) return;
                     const next = svgPointToScore(
                       clientToSvgPoint(e.clientX, e.clientY),
                       i,
@@ -394,14 +461,11 @@ export function RadarScoreCard({
                     fill="transparent"
                     className="radar-handle"
                     data-testid={`radar-handle-${movieId}-${dim.key}`}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setPopover(null);
-                      setTooltip(null);
-                      dragGroup.current = {};
-                      setDraggingIdx(i);
-                    }}
+                    onPointerDown={e => startDrag(e, i)}
+                    onPointerMove={moveDrag}
+                    onPointerUp={e => finishDrag(e.pointerId)}
+                    onPointerCancel={e => finishDrag(e.pointerId)}
+                    onLostPointerCapture={e => finishDrag(e.pointerId)}
                   />
                 )}
               </g>
@@ -450,12 +514,16 @@ export function RadarScoreCard({
                   <g
                     className="radar-score-btn"
                     data-testid={`radar-score-${movieId}-${dim.key}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const rect = (
-                        e.currentTarget as SVGGElement
-                      ).getBoundingClientRect();
-                      openPopover(dim, rect);
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`精修${dim.label}评分，当前 ${valText} 分`}
+                    aria-expanded={popover?.dim.key === dim.key}
+                    onClick={e => openPopover(dim, e.currentTarget)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openPopover(dim, e.currentTarget);
+                      }
                     }}
                   >
                     <rect
@@ -529,10 +597,16 @@ export function RadarScoreCard({
         createPortal(
           <div
             ref={popoverRef}
-            className={`fixed z-50 rounded-md p-2.5 shadow-xl text-xs ${themeClass}`}
+            role="group"
+            aria-label={popover.dim.label + '评分精修'}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                closePopover();
+              }
+            }}
+            className={`score-popover fixed z-50 rounded-md p-2.5 shadow-xl text-xs overflow-auto ${themeClass}`}
             style={{
-              left: popover.left,
-              top: popover.top,
               backgroundColor: 'var(--cv-surface)',
               border: '1px solid var(--cv-border-strong)',
               color: 'var(--cv-text)',
@@ -545,7 +619,7 @@ export function RadarScoreCard({
               <button
                 type="button"
                 aria-label="关闭"
-                onClick={() => setPopover(null)}
+                onClick={closePopover}
                 className="cv-focus cursor-pointer rounded px-1 text-sm leading-none hover:opacity-70"
                 style={{ color: 'var(--cv-muted)' }}
               >
@@ -563,6 +637,8 @@ export function RadarScoreCard({
               </button>
               <input
                 ref={popInputRef}
+                aria-label={popover.dim.label + '评分'}
+                inputMode="decimal"
                 type="number"
                 min={0}
                 max={10}
@@ -577,11 +653,10 @@ export function RadarScoreCard({
                   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                     e.preventDefault();
                     commitScore(e.key === 'ArrowUp' ? 1 : -1);
-                  } else if (e.key === 'Enter' || e.key === 'Escape') {
+                  } else if (e.key === 'Enter') {
                     e.preventDefault();
-                    if (e.key === 'Enter') commitScore();
-                    draftChanged.current = false;
-                    setPopover(null);
+                    commitScore();
+                    closePopover();
                   }
                 }}
                 className="cv-num-input w-16 h-8 rounded text-center tnum text-sm font-semibold"
