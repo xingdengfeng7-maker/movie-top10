@@ -27,6 +27,30 @@ test('生产包忽略旧个人 Key，未配置站点仅请求状态并保留示�
   expect(paths).toEqual(['/tmdb-api/status']);
 });
 
+test('十烂榜连续点击不同名次的海报框始终先检索，未命中可带片名转手动', async ({ page }) => {
+  await page.route('**/tmdb-api/status', route => route.fulfill({ json: { configured: true } }));
+  await page.route('**/tmdb-api/search/movie**', route => route.fulfill({ json: { results: [] } }));
+  await button(page, '年度十烂').click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('searchbox');
+  for (const rank of [3, 4, 8]) {
+    await button(page, `为第 ${rank} 名填入电影`).click();
+    await expect(dialog.getByRole('heading')).toHaveText(`为第 ${rank} 名添加电影`);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('');
+    if (rank === 8) break;
+    await dialog.getByRole('button', { name: '手动录入 / 本地上传海报' }).click();
+    await dialog.getByLabel('中文片名 *').fill('上一次的草稿');
+    await button(page, '关闭弹窗').click();
+  }
+  await search.fill('未收录的电影');
+  await expect(dialog.getByText(/TMDB 未找到匹配影片/)).toBeVisible();
+  await dialog.getByRole('button', { name: '转手动录入' }).click();
+  await expect(dialog.getByLabel('中文片名 *')).toHaveValue('未收录的电影');
+  await button(page, '插入第 8 名').click();
+  await expect(page.locator('.movie-card h3').last()).toHaveText('未收录的电影');
+});
+
 test('生产包只发同源无密钥请求，海报分批加载后可选用末版', async ({ page }) => {
   const film = { id: 42, title: '生产样片', release_date: '2025-01-01' };
   const paths: string[] = [];

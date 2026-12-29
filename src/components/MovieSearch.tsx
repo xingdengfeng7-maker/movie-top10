@@ -9,7 +9,7 @@ import type { MovieSearchResult } from '@/types/search';
 
 interface Props {
   onSelect: (item: MovieSearchResult) => void;
-  onManual: (item: MovieSearchResult) => void;
+  onManual: (item: Pick<MovieSearchResult, 'title' | 'originalTitle' | 'year' | 'director' | 'genre'>) => void;
 }
 
 function languageLabel(code?: string | null): string {
@@ -296,6 +296,14 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     : !enabled ? (allowPersonalKey ? '未配置 TMDB Key，可在评分设置中填写。' : '本站暂未启用 TMDB 或服务不可用。')
     : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
 
+  const switchToManual = () => onManual({
+    title: term,
+    originalTitle: '',
+    year: '',
+    director: '',
+    genre: '',
+  });
+
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3 text-xs">
       <div className="relative">
@@ -443,7 +451,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               </span>
             </button>
           ))}
-          {!matches.length && (
+          {enabled !== null && !matches.length && (
             <div
               className="sm:col-span-2 py-8 px-4 rounded-md text-center space-y-2.5"
               style={{
@@ -452,14 +460,23 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                 color: 'var(--cv-muted)',
               }}
             >
-              <p>未找到匹配的示范影片，可清空检索词或切换至「手动录入 / 本地上传海报」。</p>
-              <button
-                type="button"
-                className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
-                onClick={() => setQuery('')}
-              >
-                查看全部示范电影
-              </button>
+              <p>没有找到匹配的影片。转到手动录入后会保留你输入的片名。</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
+                  onClick={() => setQuery('')}
+                >
+                  查看全部示范电影
+                </button>
+                <button
+                  type="button"
+                  className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
+                  onClick={switchToManual}
+                >
+                  转手动录入
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -43,9 +43,10 @@ export function EmptyRankSlot({
           </span>
           <button
             type="button"
-            onClick={onOpenManual}
-            title="点击手动录入或上传海报"
-            className="w-[46px] poster-frame flex items-center justify-center text-xs cursor-pointer hover:opacity-80"
+            onClick={onOpenSearch}
+            title="点击填入电影（默认检索）"
+            aria-label={`为第 ${rank} 名填入电影`}
+            className="cv-focus w-[46px] poster-frame flex items-center justify-center text-xs cursor-pointer hover:opacity-80"
             style={{
               color: 'var(--cv-faint)',
               borderStyle: 'dashed',
@@ -55,14 +56,18 @@ export function EmptyRankSlot({
           </button>
         </div>
 
-        <div className="flex-1 min-w-[200px]">
-          <p className="text-sm font-medium" style={{ color: 'var(--cv-text)' }}>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="cv-focus flex-1 min-w-[200px] text-left rounded py-0.5 cursor-pointer hover:opacity-80"
+        >
+          <span className="block text-sm font-medium" style={{ color: 'var(--cv-text)' }}>
             第 {rank} 名待填入电影
-          </p>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--cv-faint)' }}>
+          </span>
+          <span className="block text-xs mt-0.5" style={{ color: 'var(--cv-faint)' }}>
             可检索片目或手动上传 2:3 海报；导出长图时自动隐藏空位
-          </p>
-        </div>
+          </span>
+        </button>
 
         <div className="flex items-center gap-2 text-xs shrink-0">
           <button

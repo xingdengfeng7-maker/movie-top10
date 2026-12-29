@@ -9,7 +9,6 @@ import type { MovieSearchResult } from '@/types/search';
 export type PickerInitialTab = 'search' | 'manual';
 
 interface MoviePickerModalProps {
-  open: boolean;
   rank: number;
   initialTab: PickerInitialTab;
   existingMovie: MovieEntry | null;
@@ -28,7 +27,6 @@ interface MoviePickerModalProps {
 }
 
 export function MoviePickerModal({
-  open,
   rank,
   initialTab,
   existingMovie,
@@ -44,35 +42,13 @@ export function MoviePickerModal({
   const operation = useRef(0);
 
   // 手动录入字段
-  const [title, setTitle] = useState('');
-  const [originalTitle, setOriginalTitle] = useState('');
-  const [year, setYear] = useState('');
-  const [director, setDirector] = useState('');
-  const [genre, setGenre] = useState('');
-  const [posterUrl, setPosterUrl] = useState('');
+  const [title, setTitle] = useState(existingMovie?.title ?? '');
+  const [originalTitle, setOriginalTitle] = useState(existingMovie?.originalTitle ?? '');
+  const [year, setYear] = useState(existingMovie?.year ?? '');
+  const [director, setDirector] = useState(existingMovie?.director ?? '');
+  const [genre, setGenre] = useState(existingMovie?.genre ?? '');
+  const [posterUrl, setPosterUrl] = useState(existingMovie?.posterUrl ?? '');
   const fileRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setTab(initialTab);
-    setBusy(false);
-    setError('');
-    if (existingMovie) {
-      setTitle(existingMovie.title);
-      setOriginalTitle(existingMovie.originalTitle);
-      setYear(existingMovie.year);
-      setDirector(existingMovie.director);
-      setGenre(existingMovie.genre);
-      setPosterUrl(existingMovie.posterUrl);
-    } else {
-      setTitle('');
-      setOriginalTitle('');
-      setYear('');
-      setDirector('');
-      setGenre('');
-      setPosterUrl('');
-    }
-  }, [open, initialTab, existingMovie]);
 
   const handleFileUpload = useCallback(async (file: File) => {
     const id = ++operation.current;
@@ -90,7 +66,6 @@ export function MoviePickerModal({
 
   const cancelUpload = useCallback(() => { operation.current++; }, []);
   useEffect(() => {
-    if (!open) return;
     const paste = (event: ClipboardEvent) => {
       const data = event.clipboardData;
       const image = Array.from(data?.files ?? []).find(file => file.type.startsWith('image/'))
@@ -105,10 +80,9 @@ export function MoviePickerModal({
       cancelUpload();
       window.removeEventListener('paste', paste);
     };
-  }, [open, handleFileUpload, cancelUpload]);
+  }, [handleFileUpload, cancelUpload]);
 
   useEffect(() => {
-    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) {
         onClose();
@@ -116,9 +90,7 @@ export function MoviePickerModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, onClose]);
-
-  if (!open) return null;
+  }, [busy, onClose]);
 
   const themeClass = `${theme === 'light' ? 'theme-light' : 'theme-dark'} ${
     mode === 'best' ? 'mode-best' : 'mode-worst'
@@ -216,6 +188,7 @@ export function MoviePickerModal({
             <button
               type="button"
               disabled={busy}
+              aria-pressed={tab === 'search'}
               onClick={() => setTab('search')}
               className="cv-focus px-3 py-1 rounded cursor-pointer disabled:opacity-50"
               style={
@@ -232,6 +205,7 @@ export function MoviePickerModal({
             </button>
             <button
               type="button"
+              aria-pressed={tab === 'manual'}
               onClick={() => setTab('manual')}
               className="cv-focus px-3 py-1 rounded cursor-pointer"
               style={

@@ -881,3 +881,27 @@ test('TMDB 检索与海报选择界面展示来源标识，且净版导出不包
   await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
   await expect(root).not.toContainText('数据来源 · TMDB');
 });
+
+test('空名次占位区默认打开检索电影，无结果可带片名一键转手动录入', async ({ page }) => {
+  await page.getByRole('button', { name: '为第 3 名填入电影' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '检索电影', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('searchbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // 先打开手动录入再关闭，确认下次点击空名次文案区仍直接进入检索电影
+  await button(page, '手动录入').click();
+  await expect(dialog.getByRole('button', { name: '手动录入 / 本地上传海报', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: /第 3 名待填入电影/ }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '检索电影', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('searchbox').fill('未收录测试冷门片');
+  await dialog.getByRole('button', { name: '转手动录入', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '手动录入 / 本地上传海报', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByLabel('中文片名 *')).toHaveValue('未收录测试冷门片');
+});

@@ -101,6 +101,9 @@ function Workbench({ initial }: { initial: Archive }) {
     slotIndex: number;
     initialTab: PickerInitialTab;
   }>({ open: false, slotIndex: 0, initialTab: 'search' });
+  const openPicker = (slotIndex: number, initialTab: PickerInitialTab = 'search') => {
+    setPickerState({ open: true, slotIndex, initialTab });
+  };
   const [notification, setToast] = useState<string | null>(null);
   const toast = restoring ? '正在校验并载入档案…' : notification;
   const toastTimerRef = useRef<number | null>(null);
@@ -548,13 +551,7 @@ function Workbench({ initial }: { initial: Archive }) {
                         mode={snapshot.activeMode}
                         onMove={(dir) => handleMove(index, dir)}
                         onClear={() => handleClearSlot(index)}
-                        onPickPoster={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'search',
-                          })
-                        }
+                        onPickPoster={() => openPicker(index)}
                         onReviewChange={(review, group) =>
                           handleReviewChange(index, review, group)
                         }
@@ -567,20 +564,8 @@ function Workbench({ initial }: { initial: Archive }) {
                         key={slot.slotId}
                         slot={slot}
                         rank={index + 1}
-                        onOpenSearch={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'search',
-                          })
-                        }
-                        onOpenManual={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'manual',
-                          })
-                        }
+                        onOpenSearch={() => openPicker(index)}
+                        onOpenManual={() => openPicker(index, 'manual')}
                       />
                     ),
                   )}
@@ -643,17 +628,18 @@ function Workbench({ initial }: { initial: Archive }) {
         onClose={() => setAboutOpen(false)}
       />
 
-      <MoviePickerModal
-        open={pickerState.open}
-        rank={pickerState.slotIndex + 1}
-        initialTab={pickerState.initialTab}
-        existingMovie={pickerSlot?.movie ?? null}
-        theme={snapshot.theme}
-        mode={snapshot.activeMode}
-        onClose={() => setPickerState((prev) => ({ ...prev, open: false }))}
-        onSelectResult={handleSelectSearchResult}
-        onSubmitManual={handleSubmitManual}
-      />
+      {pickerState.open && (
+        <MoviePickerModal
+          rank={pickerState.slotIndex + 1}
+          initialTab={pickerState.initialTab}
+          existingMovie={pickerSlot?.movie ?? null}
+          theme={snapshot.theme}
+          mode={snapshot.activeMode}
+          onClose={() => setPickerState((prev) => ({ ...prev, open: false }))}
+          onSelectResult={handleSelectSearchResult}
+          onSubmitManual={handleSubmitManual}
+        />
+      )}
 
       {toast && (
         <div
