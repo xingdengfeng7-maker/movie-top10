@@ -1,3 +1,5 @@
+import { RateLimitError, tmdbFetch } from './tmdbRequests';
+
 const maxImageBytes = 20 * 1024 * 1024;
 
 export function downloadBlob(blob: Blob, filename: string) {
@@ -98,17 +100,27 @@ async function readImage(response: Response) {
   return new Blob(chunks, { type });
 }
 
+export async function fetchThumbnail(path: string, signal: AbortSignal) {
+  const response = await tmdbFetch(path, {
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  });
+  return readImage(response);
+}
+
 export async function fetchPoster(src: string, signal?: AbortSignal) {
   const url = normalizePosterUrl(src);
   if (!url) throw new Error('请输入有效的海报图片地址');
   const timeout = AbortSignal.timeout(15000);
   try {
-    const response = await fetch(url, {
+    const load = url.startsWith('/tmdb-img/') ? tmdbFetch : fetch;
+    const response = await load(url, {
       credentials: 'omit', referrerPolicy: 'no-referrer',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     return await compressPoster(await readImage(response));
-  } catch {
+  } catch (error) {
+    if (error instanceof RateLimitError) throw error;
     throw new Error('海报下载或解码失败，请换一版海报或上传本地图片');
   }
 }

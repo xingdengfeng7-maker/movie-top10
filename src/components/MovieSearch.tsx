@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Loader2, Search, X } from 'lucide-react';
 import { TmdbLogo } from '@/components/TmdbLogo';
-import { buildFallbackPoster } from '@/lib/demo-posters';
+import { PosterThumbnail } from './PosterThumbnail';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
 import { allowPersonalKey, hasTmdbKey, movieDetails, searchMovies, serverAvailable } from '@/lib/tmdb';
@@ -28,28 +28,33 @@ export function MovieSearch({ onSelect, onManual }: Props) {
   const active = useRef<AbortController | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(() => allowPersonalKey ? hasTmdbKey() : null);
   const [visibleCount, setVisibleCount] = useState(10);
+  const [resultCount, setResultCount] = useState(6);
+  const [statusError, setStatusError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [composing, setComposing] = useState(false);
   useEffect(() => {
     if (allowPersonalKey) return;
     const controller = new AbortController();
     void serverAvailable(controller.signal).then(available => {
       if (!controller.signal.aborted) setEnabled(available);
+    }).catch((reason: Error) => {
+      if (controller.signal.aborted) return;
+      setStatusError(reason.message);
+      setEnabled(false);
     });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
   const term = query.trim();
   const demos = DEMO_CATALOG.filter(item =>
     [item.title, item.originalTitle, item.director, item.year]
       .some(field => field.toLowerCase().includes(term.toLowerCase())));
   const matches = online.length ? online : demos;
-  const fallback = (img: HTMLImageElement, title: string) => {
-    if (!img.src.startsWith('data:')) img.src = buildFallbackPoster(title);
-  };
-
   useEffect(() => {
     setOnline([]);
+    setResultCount(6);
     setError('');
     setBusy('');
-    if (!enabled || !term) return;
+    if (!enabled || !term || composing) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy('正在检索 TMDB…');
@@ -67,7 +72,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
       clearTimeout(timer);
       active.current?.abort();
     };
-  }, [term, enabled]);
+  }, [term, enabled, composing, attempt]);
 
   async function choose(item: MovieSearchResult) {
     if (item.source === 'demo') return onSelect(item);
@@ -108,19 +113,18 @@ export function MovieSearch({ onSelect, onManual }: Props) {
 
   if (selected) {
     const meta = [selected.year, selected.director, selected.genre].filter(Boolean).join(' / ');
+    const preview = selected.posters?.find(p => p.fullUrl === selected.posterUrl)?.previewUrl ?? selected.posterUrl;
     return (
       <section className="flex flex-col flex-1 min-h-0 text-xs">
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5">
             <div className="w-32 sm:w-40 shrink-0 poster-frame">
-              <img
+              <PosterThumbnail
                 className="w-full h-full object-cover block"
-                src={selected.posterUrl}
+                src={preview}
+                title={selected.title}
                 alt="选中海报"
-                onError={event => {
-                  fallback(event.currentTarget, selected.title);
-                  setError('海报预览失败，请换一版或上传本地图片');
-                }}
+                onFailure={setError}
               />
             </div>
 
@@ -179,9 +183,9 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                             backgroundColor: 'var(--cv-surface-2)',
                           }}
                         >
-                          <img
+                          <PosterThumbnail
                             alt=""
-                            loading="lazy"
+                            title={selected.title}
                             src={option.previewUrl}
                             className="w-full aspect-[2/3] object-cover block"
                           />
@@ -294,9 +298,9 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     );
   }
 
-  const notice = enabled === null ? '正在检查 TMDB 服务…'
+  const notice = statusError || (enabled === null ? '正在检查 TMDB 服务…'
     : !enabled ? (allowPersonalKey ? '未配置 TMDB Key，可在评分设置中填写。' : '本站暂未启用 TMDB 或服务不可用。')
-    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
+    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : ''));
 
   const switchToManual = () => onManual({
     title: term,
@@ -319,6 +323,12 @@ export function MovieSearch({ onSelect, onManual }: Props) {
           type="search"
           maxLength={100}
           value={query}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={event => {
+            // Firefox 可能先结束组词再派发 input，重渲染前同步已提交的片名。
+            setQuery(event.currentTarget.value);
+            setComposing(false);
+          }}
           onChange={event => setQuery(event.target.value)}
           placeholder={enabled ? '输入中文或英文片名检索 TMDB' : '检索示范片库中的片名、导演或年份'}
           className="cv-input w-full rounded-md pl-9 pr-8 py-2 text-sm"
@@ -358,6 +368,19 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               ? `TMDB 在线结果（共 ${online.length} 部）· 数据由 TMDB 提供（非官方认证），选择电影后可预览多版海报`
               : `${notice} 当前显示示范片库，可切换至手动录入。`)}
         </span>
+        {!busy && (error || statusError) && (
+          <button
+            type="button"
+            className="cv-focus cv-btn-secondary rounded px-3 py-1.5 cursor-pointer"
+            onClick={() => {
+              setStatusError('');
+              if (!allowPersonalKey) setEnabled(null);
+              setAttempt(n => n + 1);
+            }}
+          >
+            重试检索
+          </button>
+        )}
       </p>
 
       {busy ? (
@@ -390,7 +413,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {matches.map(item => (
+          {matches.slice(0, resultCount).map(item => (
             <button
               key={`${item.source}-${item.externalId}`}
               type="button"
@@ -408,13 +431,11 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               }}
             >
               <div className="w-12 shrink-0 poster-frame">
-                <img
+                <PosterThumbnail
                   alt=""
+                  title={item.title}
                   className="w-full h-full object-cover block"
                   src={item.posterUrl}
-                  onError={event => {
-                    fallback(event.currentTarget, item.title);
-                  }}
                 />
               </div>
               <span className="min-w-0 flex-1 space-y-0.5">
@@ -453,6 +474,15 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               </span>
             </button>
           ))}
+          {resultCount < matches.length && (
+            <button
+              type="button"
+              className="cv-focus cv-btn-secondary sm:col-span-2 rounded px-3 py-2 cursor-pointer"
+              onClick={() => setResultCount(n => n + 6)}
+            >
+              加载更多影片
+            </button>
+          )}
           {enabled !== null && !matches.length && (
             <div
               className="sm:col-span-2 py-8 px-4 rounded-md text-center space-y-2.5"

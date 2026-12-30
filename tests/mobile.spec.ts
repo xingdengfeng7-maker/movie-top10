@@ -245,6 +245,8 @@ test('雷达留白可滚动，顶点触控可越界拖动，双指取消不遗�
     expect(await page.evaluate(() => window.scrollY)).toBe(before);
     await touch('touchStart', [{ x, y, id: 3 }]);
     await touch('touchMove', [{ x, y: y - 65, id: 3 }]);
+    // 模拟手指停住后抬起。连续注入 move/end 会触发快速甩动，下一次点按只能停止惯性滚动。
+    await page.waitForTimeout(150);
     await touch('touchEnd', []);
     await session.detach();
   } else {

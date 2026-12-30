@@ -474,16 +474,16 @@ test('无 Key 时不请求 TMDB，仍可插入示范电影', async ({ page }) =>
   expect(requests).toEqual([]);
 });
 
-async function checkPng(page: Page, count: number) {
+async function checkPng(page: Page, count: number, scale = 2) {
   await button(page, '预览导出长图').click();
   const root = page.locator('#export-board-root');
   await expect(root.locator('article')).toHaveCount(count);
   await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
   await expect(button(page, '打印 / 存为 PDF')).toBeVisible();
   const download = page.waitForEvent('download', { timeout: 15000 });
-  await button(page, '下载 2× PNG').click();
+  await button(page, `下载 ${scale}× PNG`).click();
   const png = await readFile(await (await download).path());
-  const metrics = await root.evaluate(async (node: HTMLElement, base64) => {
+  const metrics = await root.evaluate(async (node: HTMLElement, { base64, scale }) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + base64;
     await img.decode();
@@ -495,15 +495,15 @@ async function checkPng(page: Page, count: number) {
     const bounds = node.getBoundingClientRect();
     const colors = Array.from(node.querySelectorAll('img'), poster => {
       const rect = poster.getBoundingClientRect();
-      const pixels = ctx.getImageData(2 * (rect.x - bounds.x) + 4, 2 * (rect.y - bounds.y) + 4,
-        2 * rect.width - 8, 2 * rect.height - 8);
+      const pixels = ctx.getImageData(scale * (rect.x - bounds.x) + 4, scale * (rect.y - bounds.y) + 4,
+        scale * rect.width - 8, scale * rect.height - 8);
       return new Set(new Uint32Array(pixels.data.buffer)).size;
     });
     return {
-      correctSize: img.width === node.offsetWidth * 2 && img.height === node.offsetHeight * 2,
+      correctSize: img.width === node.offsetWidth * scale && img.height === node.offsetHeight * scale,
       colors: Math.min(...colors),
     };
-  }, png.toString('base64'));
+  }, { base64: png.toString('base64'), scale });
   expect(metrics.correctSize).toBe(true);
   expect(metrics.colors).toBeGreaterThan(200);
   expect(errors.get(page)).toEqual([]);
@@ -511,6 +511,96 @@ async function checkPng(page: Page, count: number) {
 
 test('净版导出 PNG，尺寸与海报像素正确且无控制台错误', async ({ page }) => {
   await checkPng(page, 2);
+});
+
+test('窄屏满榜 1× PNG 保留十张海报和原始尺寸', async ({ page }) => {
+  const archive = JSON.parse(await backup(page));
+  const slots = archive.boards[2026].best;
+  for (let i = 2; i < 10; i++) slots[i].movie = { ...slots[i % 2].movie, id: 'mobile-' + i };
+  await restore(page, JSON.stringify(archive));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkPng(page, 10, 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('超大画布提前禁用超限倍率，恢复尺寸后可重新选择', async ({ page }) => {
+  await button(page, '预览导出长图').click();
+  const root = page.locator('#export-board-root');
+  const resize = (height: number) => root.evaluate((el, h) => { el.style.height = h + 'px'; }, height);
+  await resize(17000);
+  await expect(button(page, '下载 2× PNG')).toBeDisabled();
+  await expect(button(page, '下载 1× PNG')).toBeEnabled();
+  await resize(33000);
+  await expect(button(page, '下载 1× PNG')).toBeDisabled();
+  await expect(button(page, '打印 / 存为 PDF')).toBeEnabled();
+  await resize(1400);
+  await expect(button(page, '下载 2× PNG')).toBeEnabled();
+});
+
+test('编码失败和空白画布不触发下载，允许切换倍率重试', async ({ page }) => {
+  const files: string[] = [];
+  page.on('download', file => files.push(file.suggestedFilename()));
+  await button(page, '预览导出长图').click();
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      if (this.width < 800) return encode.call(this, callback, type, quality);
+      HTMLCanvasElement.prototype.toBlob = encode;
+      callback(null);
+    };
+  });
+  await button(page, '下载 2× PNG').click();
+  await expect(page.getByRole('alert')).toContainText('编码失败');
+  await page.evaluate(() => {
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) {
+      if (this.canvas.width < 800) return read.call(this, x, y, w, h);
+      CanvasRenderingContext2D.prototype.getImageData = read;
+      return new ImageData(w, h);
+    };
+  });
+  await button(page, '下载 1× PNG').click();
+  await expect(page.getByRole('alert')).toContainText('画布空白');
+  expect(files).toEqual([]);
+  const file = page.waitForEvent('download');
+  await button(page, '下载 1× PNG').click();
+  expect((await file).suggestedFilename()).toMatch(/-1x\.png$/);
+});
+
+test('取消、超时和离开预览都阻止迟到的 PNG 下载', async ({ page }) => {
+  const files: string[] = [];
+  page.on('download', file => files.push(file.suggestedFilename()));
+  await button(page, '预览导出长图').click();
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      if (this.closest('#export-board-root')) {
+        await new Promise(resolve => window.addEventListener('resume-decode', resolve, { once: true }));
+      }
+      return decode.call(this);
+    };
+  });
+  const start = button(page, '下载 2× PNG');
+  await start.click();
+  await button(page, '取消生成 2× PNG').click();
+  await expect(start).toBeEnabled();
+  await page.evaluate(() => {
+    const schedule = window.setTimeout.bind(window);
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms === 45000) {
+        window.setTimeout = schedule;
+        return schedule(fn, 30, ...args);
+      }
+      return schedule(fn, ms, ...args);
+    }) as typeof window.setTimeout;
+  });
+  await start.click();
+  await expect(page.getByRole('alert')).toContainText('超时');
+  await start.click();
+  await button(page, '返回编辑').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-decode')));
+  await expect(page.locator('textarea').first()).toBeVisible();
+  expect(files).toEqual([]);
 });
 
 test('暗房十烂满榜长图包含所有十张海报', async ({ page }) => {
@@ -634,7 +724,8 @@ test('个人 Key 不入备份，中文搜索、英文补全、过滤横图及切
   await page.getByText('测试样片').click();
   await expect(page.getByRole('button', { name: /海报版本/ })).toHaveCount(2);
   await button(page, '海报版本 2').click();
-  await expect(page.getByAltText('选中海报')).toHaveAttribute('src', '/tmdb-img/w780/b.jpg');
+  await expect(button(page, '海报版本 2')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByAltText('选中海报')).toHaveAttribute('src', /^blob:/);
   await button(page, '确认选用').click();
   await expect(page.getByText('2023 / Test Director / 剧情')).toBeVisible();
   await expect(page.getByAltText('测试样片 海报')).toHaveAttribute('src', /^data:image/);
