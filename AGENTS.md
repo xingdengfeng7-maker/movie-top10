@@ -18,9 +18,9 @@
 
 ## 2. 阶段接力分工（Antigravity × Codex）
 
-**v1.0.0 已于 2026-12-28 正式发布。** [正式网站](https://movie-top10.vercel.app) · [GitHub Release v1.0.0](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0) · [发布说明](docs/Release-Notes-v1.0.0.md)
+**v1.0.1 已于 2026-12-30 正式发布，项目进入日常使用与维护阶段。** [正式网站](https://movie-top10.vercel.app) · [GitHub Release v1.0.1](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.1) · [发布说明](docs/Release-Notes-v1.0.1.md)
 
-发布标签 `v1.0.0` 指向 `4e7a17b`。正式站部署自 `405fae0`，两次提交之间仅更新了[生产验收记录](docs/Stage4-Production-Acceptance.md)。本次使用 Vercel CLI 部署，未开启 Git 自动部署。iPhone Safari 和中低端 Android Chrome 的真机验收待补，结果记录在[设备清单](docs/Stage4-Device-Checklist.md)。
+发布标签 `v1.0.1` 和正式站均对应 `971f2c1`。历史标签 `v1.0.0` 仍指向 `4e7a17b`，旧部署来自 `405fae0`。沿用 Vercel CLI 部署，未开启 Git 自动部署。后续按实际使用反馈安排修复，优先保障已有档案与备份可读。iPhone Safari 和中低端 Android Chrome 的真机验收留待后续更新，进度记录在[设备清单](docs/Stage4-Device-Checklist.md)。
 
 每次工具交接前必须跑通 `npm run typecheck`、`npm run lint`、`npm run build`、`npm run check:secrets`、`npm run test:api`、`npm run test:e2e` 并完成一次干净的本地 `git commit`（除非用户明确指示，禁止自动 `git push`）。
 
@@ -32,7 +32,7 @@
 | Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 已完成 |
 | Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 已完成 |
 | Stage 5 | Codex | GitHub 公开建仓、CI 与分支保护、无 Key Preview、WAF 限流、Production 部署与正式域名回归、注释标签及 GitHub Release | v1.0.0 已正式发布，真机验收待补 |
-| Stage 6 | Codex | 档案恢复与稳定性、检索优先、移动端交互、长图可靠性和网络请求优化 | [v1.0.1 本地版本](docs/Release-Notes-v1.0.1.md)，Stage 6.7.1–6.7.3 仅做本地复审、版本整理及回归，尚未发布，真机后补 |
+| Stage 6 | Codex | 档案恢复与稳定性、检索优先、移动端交互、长图可靠性和网络请求优化 | [v1.0.1 已发布](docs/Release-Notes-v1.0.1.md)，Stage 6.7 完成，真机后补 |
 
 ---
 
@@ -48,7 +48,7 @@ docs/
 ├── Stage4-Production-Acceptance.md # 本地与正式域名验收结果、部署 ID 与回滚步骤
 ├── Stage4-Device-Checklist.md      # 设备验收清单
 ├── Release-Notes-v1.0.0.md        # v1.0.0 正式发布说明
-├── Release-Notes-v1.0.1.md        # v1.0.1 版本说明、本地验收及发布前清单
+├── Release-Notes-v1.0.1.md        # v1.0.1 版本说明、验收记录与回滚路径
 └── screenshots/
     ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
     ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）

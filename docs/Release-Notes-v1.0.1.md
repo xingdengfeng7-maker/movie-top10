@@ -1,6 +1,6 @@
-# v1.0.1 版本说明与本地验收
+# v1.0.1 发布说明与验收记录
 
-**本地版本号已定为 1.0.1，尚未发布。** [正式网站](https://movie-top10.vercel.app)和[已发布的 v1.0.0](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0)沿用 Stage 5 的记录。本轮只在本地验证，未推送、部署、打标签或创建 Release。
+**2026-12-30 已正式发布。** [正式网站](https://movie-top10.vercel.app)与 [GitHub Release v1.0.1](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.1) 均对应 [971f2c1](https://github.com/xingdengfeng7-maker/movie-top10/commit/971f2c1989bdc4394c08bb0b397789f63d1e2139)。项目转入日常使用与维护。
 
 ## 使用变化
 
@@ -9,6 +9,32 @@
 - **检索和海报**。空位先打开检索，未找到时可带片名转到手动录入。输入法组词期间暂停检索。影片每批 4 部。结果达到 4 部或海报超过两版时先取默认版，展开后每批增加 5 版，同时最多下载两张缩略图。顶部和底部的手动录入入口都保留当前预览，确认后才取高清图。粘贴图片可替换海报。连接失败可直接重试，遇到限流时按提示等待，或继续手动录入。
 - **触控与编辑**。雷达留白处可以滚动页面，窄屏操作按钮避开片名。换海报保留评价，换片可选择保留或重置，误操作可撤销。
 - **数据恢复**。档案加载失败时可先下载原始记录，再选择恢复方式。导入前先检查备份和图片。普通备份沿用 v1 JSON。可以单独备份指定年度，超过 128 MB 会自动分卷。同年分卷须全部下载并一同合并，确认后覆盖同年双榜，保留其他年度和本页设置。
+
+## Stage 6.7.4–6.7.6 发布验收
+
+以下日期与时间均按北京时间记录。
+
+| 环节 | 2026-12-30 验收结果 |
+| --- | --- |
+| GitHub | 推送前扫描新增的 148 个 Git 对象。[PR #3](https://github.com/xingdengfeng7-maker/movie-top10/pull/3) 的 [verify](https://github.com/xingdengfeng7-maker/movie-top10/actions/runs/52726339734) 和合并后的 [main CI](https://github.com/xingdengfeng7-maker/movie-top10/actions/runs/52727235265) 均通过。分支保护要求最新分支和 verify，管理员同样适用。密钥扫描和推送保护开启，检查时未关闭警报 0 条。 |
+| 构建 | 合并后与 PR 文件树一致。两次部署前分别逐字节复核 86 个 Git 跟踪文件，使用同一独立快照与现有 Vercel 项目。Node.js 24.x，npm ci，npm run build，输出 dist。Git 自动部署未开启。 |
+| [受保护的 Preview](https://vercel.com/movie-d45b/movie-top10/FmSJ84VYNzSpX4kZuZoyyeLPgwNF) | `dpl_FmSJ84VYNzSpX4kZuZoyyeLPgwNF`。无 Key 状态为 false，检索和详情返回 503。旧档导入、示范检索、刷新恢复、署名与两档 PNG（1008×1350、2016×2700）通过。临时自动化访问授权已撤销并回读确认。 |
+| [Production](https://vercel.com/movie-d45b/movie-top10/8nHhJPA4JzLz3QfLfFxMKeD1arsY) | `dpl_8nHhJPA4JzLz3QfLfFxMKeD1arsY`。18:11 切换正式域名。回读部署状态 Ready、版本 1.0.1、源码 971f2c1。TMDB_API_KEY 为 sensitive，唯一目标是 Production。WAF 规则已启用，三个前缀覆盖四类入口，每 IP 每 60 秒共享 90 次请求。未在线压测。 |
+| 正式发布 | 23:13 发布正式 Release，已核对 latest。注释标签 `v1.0.1` 指向 `971f2c1`，原标签 `v1.0.0` 仍指向 `4e7a17b`。 |
+
+### 正式域名桌面回归
+
+23:11–23:13，Chromium 独立会话，1440×1000。使用从旧站独立会话导出的示范备份、真实 TMDB 结果和满榜测试数据，未读取个人榜单。
+
+- 导入 v1.0.0 示范备份后重新备份，内容一致。验证雷达改分、键盘撤销和重做、鼠标拖拽与撤销、分年下载、合并及恢复导入前副本。
+- Inception 和盗梦空间分别返回 13 条和 3 条结果。选中 2010 年《盗梦空间》，展开第二批海报并选第 6 版。确认前无高清请求，确认后仅下载一张。刷新前后备份逐字节一致。
+- 十部影片导出 1× PNG 1008×4033 和 2× PNG 2016×8066。两档尺寸均与预览一致，十张海报均检查像素变化。A4 PDF 共 4 页，另渲染检查首页。
+- 关于弹窗的 TMDB 标志与英文声明可见，生产设置无个人 Key 输入。公开及直接函数状态均只返回配置布尔值，非法尺寸与无效 ID 返回 400，POST 状态接口返回 405，状态和错误均禁止缓存。最终验收未观察到控制台或资源错误。
+- 发布时抽查 71 行构建输出、54 条请求及 22 条函数调用记录，运行时日志查询返回 0 条。可见内容未命中本地现用密钥或检查的凭据模式。未保留原始日志，结果只覆盖本次可见记录。
+
+### 维护与回滚
+
+保留[上一个生产部署](https://vercel.com/movie-d45b/movie-top10/6GqajjFpUb8ykZoX8Phu2NjEezRn) `dpl_6GqajjFpUb8ykZoX8Phu2NjEezRn`（405fae0）。发布前已确认 Ready，未执行回滚。若需回退，先复核目标可用性、WAF、环境变量及现有大档的可读性。v1.0.0 无法读取分块大档，优先在兼容版本修复。回退前保留全部备份分卷，回退后检查正式域名、手动录入、检索、恢复和导出。接口或凭据异常时参考[安全说明](../SECURITY.md)及[历史配置](Stage4-Production-Acceptance.md)。
 
 ## Stage 6.7.1–6.7.3 本地验收
 
@@ -59,11 +85,6 @@ Stage 6.4 本地校验通过。类型检查、Lint、构建和密钥扫描通过
 - Chromium 对约 136 MiB 的合成数据执行内存分卷与重组，两个年度各约 68 MiB，逐条核对 8 条记录。单年再用约 139 MiB 的合成海报档案，在禁用存储与下载的独立空白页中反序重组两卷，8 张海报的内容与原文一致。大档案只验证内存分卷和重组，未实测大文件下载与写入 IndexedDB。另用小档案验证下载、合并、取消和回滚，缩小分卷阈值验证缺卷、混卷和重复年份。大文件仍受设备内存和存储配额限制。
 - Chromium 生成十部示范电影的实际 PDF，A4 为 4 页、Letter 为 5 页、A3 为 3 页。逐卡核对首尾标记同页，另渲染检查长评跨页和末尾。Firefox、WebKit 仅检查打印媒体布局。禁用 `AbortSignal.any` 时两档 PNG 均可下载，检索与手动补充资料也有兼容处理。
 
-## 后续验收
+## 后续补测
 
-- [ ] 获得授权后通过 PR 完成远程 Node.js 24 CI 和代码复核。
-- [ ] 另行授权部署后先验收无 Key Preview，核对 WAF 四类入口、Production 敏感变量作用域、TMDB 署名和历史部署可用性。
-- [ ] 在正式域名复核检索、第二批海报、刷新恢复、两档 PNG、备份与日志脱敏。回退候选为 [Stage 5 记录](Stage4-Production-Acceptance.md)中的 `405fae0` 生产部署，使用前确认仍可用。
-- [ ] 按新授权创建正式标签和 Release，保留 `v1.0.0` 指向 `4e7a17b`。
-
-真机验收留待后续更新，按[设备清单](Stage4-Device-Checklist.md)补测 iPhone Safari 和中低端 Android Chrome 的软键盘、触控、长图保存及内存表现。本轮本地验收不以此为前提。
+按[设备清单](Stage4-Device-Checklist.md)在后续更新中补测 iPhone Safari 和中低端 Android Chrome 的软键盘、触控、长图保存及内存表现。桌面和模拟视口测试不计作实体设备通过。

@@ -1,6 +1,10 @@
 # Stage 4–5 生产验收与回滚
 
-## 当前结论
+## 版本索引
+
+当前正式版为 [v1.0.1](Release-Notes-v1.0.1.md)。新版与历史部署的编号、回滚前的数据兼容性要求和桌面验收结果见该版本说明。下文保留 v1.0.0 首次上线时的配置和验收记录。
+
+## v1.0.0 上线结论
 
 2026-12-28，[年度电影十佳与十烂](https://movie-top10.vercel.app)已在 Vercel 上线。Stage 5 的 GitHub CI、无 Key Preview 和正式域名回归通过。[v1.0.0 正式版](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0)已发布，标签指向 `4e7a17b`。本文记录 v1.0.0 上线时的结果。实体设备仍按[设备清单](Stage4-Device-Checklist.md)单独验收。
 
