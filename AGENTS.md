@@ -32,6 +32,7 @@
 | Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 已完成 |
 | Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 已完成 |
 | Stage 5 | Codex | GitHub 公开建仓、CI 与分支保护、无 Key Preview、WAF 限流、Production 部署与正式域名回归、注释标签及 GitHub Release | v1.0.0 已正式发布，真机验收待补 |
+| Stage 6 | Codex | 档案恢复与稳定性、检索优先、移动端交互、长图可靠性和网络请求优化 | [v1.0.1 本地版本](docs/Release-Notes-v1.0.1.md)，Stage 6.7.1–6.7.3 仅做本地复审、版本整理及回归，尚未发布，真机后补 |
 
 ---
 
@@ -47,6 +48,7 @@ docs/
 ├── Stage4-Production-Acceptance.md # 本地与正式域名验收结果、部署 ID 与回滚步骤
 ├── Stage4-Device-Checklist.md      # 设备验收清单
 ├── Release-Notes-v1.0.0.md        # v1.0.0 正式发布说明
+├── Release-Notes-v1.0.1.md        # v1.0.1 版本说明、本地验收及发布前清单
 └── screenshots/
     ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
     ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）
@@ -55,6 +57,8 @@ docs/
     ├── scoring-settings-modal.png    # 评分设置弹窗（个人 Key / 步进 / 权重）
     ├── about-attribution-modal.png   # 关于与数据来源弹窗（TMDB 官方 Logo 与英文声明）
     ├── mobile-workbench.png          # 手机端工作台（390×844）
+    ├── annual-backup.png             # 分年备份与合并
+    ├── mobile-export-v1.0.1.png      # 窄屏导出预览（375×812）
     └── export-preview-light.png      # 净版导出长图预览（1440×900）
 src/
 ├── assets/
@@ -66,11 +70,15 @@ src/
 │   ├── scoring.ts                # 步进校验、无浮点尾数吸附、加权总分与均分计算
 │   ├── demo-posters.ts           # 纯本地 UTF-8 安全 Base64 SVG 示范海报生成器
 │   ├── presets.ts                # 默认方案一六维权重、初始 1–10 槽位与演示片库
-│   ├── storage.ts                # Zod v1 快照校验、旧档迁移、IndexedDB 事务写入、JSON 备份
+│   ├── storage.ts                # Zod v1 快照、旧档迁移、IndexedDB 事务写入、大档分块存储
 │   ├── useArchive.ts             # 保存队列与状态、按年度和榜单隔离的撤销与重做
 │   ├── tmdb.ts                   # 本地 Key、双语搜索、详情补全与官方海报筛选
 │   ├── image.ts                  # 海报地址校验、限长边压缩与文件下载
-│   └── export.ts                 # 等待字体与海报解码、2× 长图导出及失败处理
+│   ├── backup.ts                 # 年度备份、容量预检、分卷与重组
+│   ├── importArchive.ts          # 导入前检查、年度合并与海报处理
+│   ├── viewport.ts               # 可视区域与软键盘变化
+│   ├── tmdbRequests.ts           # 同源请求与 429 冷却
+│   └── export.ts                 # 1× / 2× 导出、尺寸与空白检测、取消及超时
 ├── components/
 │   ├── TopBar.tsx                # 紧凑顶栏（年份、十佳/十烂、编辑/导出、浅/深、步进快捷切换、评分设置）
 │   ├── BoardHeader.tsx           # 纸媒刊头与编辑辅助条（按分数辅助排序、JSON 备份、清空榜、预览导出）
@@ -80,9 +88,13 @@ src/
 │   ├── ScoringSettingsModal.tsx  # 评分步进与六维权重自定义弹窗（实时校验总和 = 100%）
 │   ├── MoviePickerModal.tsx      # 检索与手动录入弹窗，支持本地上传与粘贴海报
 │   ├── MovieSearch.tsx           # 防抖检索、示范目录降级、预览、分批海报选择与 TMDB 来源标识
+│   ├── PosterThumbnail.tsx       # 可见时加载，复用同一张缩略图
+│   ├── Modal.tsx                 # 弹窗焦点管理与可视区域适配
+│   ├── BackupModal.tsx           # 分年下载和合并恢复
+│   ├── ArchiveRecovery.tsx       # 本地档案恢复入口
 │   ├── AboutModal.tsx            # 关于与数据来源弹窗（TMDB 官方署名与隐私提醒）
 │   ├── TmdbLogo.tsx              # TMDB 官方 SVG 标志封装（统一品牌深蓝底板保证对比度）
-│   └── ExportBoardView.tsx       # 独立净版导出预览容器（#export-board-root、2× PNG 与打印）
+│   └── ExportBoardView.tsx       # 独立净版导出预览容器（#export-board-root、两档 PNG 与打印）
 ├── App.tsx                       # 主工作台（@dnd-kit 排序、多年度切换、状态持久化、Toast）
 ├── index.css                     # 纸媒/暗房语义变量、color-scheme、隐藏 number 原生箭头
 ├── vite-env.d.ts                 # Vite 类型与代理配置标记
@@ -97,8 +109,10 @@ scripts/check-secrets.mjs         # Git 工作区、暂存差异与 dist 检查
 .github/workflows/ci.yml          # 无密钥 CI，无部署权限
 tests/api.spec.ts                 # Node 接口回归，tsconfig.api.json 编译
 tests/production.spec.ts          # 生产包无 Key 降级与分批选海报回归
+tests/mobile.spec.ts              # 移动端手势、焦点、换片和窄屏回归
 playwright.config.ts              # 独立 e2e 模式、Chromium / Firefox / WebKit
 tests/app.spec.ts                 # 交互、数据迁移、冲突、检索、跨视口、弹窗可达性和 PNG 像素回归
+tests/large-archive.spec.ts       # 独立三引擎大档案回归，按 README 手动启用
 README.md                         # 完整中文使用文档、TMDB 配置说明与截图预览
 ```
 

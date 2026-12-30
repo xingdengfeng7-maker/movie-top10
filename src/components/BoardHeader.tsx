@@ -14,7 +14,9 @@ interface BoardHeaderProps {
   editorTools?: React.ReactNode;
   onSortByScore: () => void;
   onExportJson: () => void;
+  onAnnualBackup?: () => void;
   onImportJson: (file: File) => void;
+  onRestorePrevious?: () => void;
   onClearBoard: () => void;
   onOpenSettings: () => void;
   onSwitchExport: () => void;
@@ -31,7 +33,9 @@ export function BoardHeader({
   editorTools,
   onSortByScore,
   onExportJson,
+  onAnnualBackup,
   onImportJson,
+  onRestorePrevious,
   onClearBoard,
   onOpenSettings,
   onSwitchExport,
@@ -152,6 +156,19 @@ export function BoardHeader({
             >
               <Download className="w-3.5 h-3.5" />
               备份 JSON
+            </button>
+
+            <button type="button" onClick={onAnnualBackup}
+              className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer whitespace-nowrap">
+              分年备份与合并
+            </button>
+
+            <button
+              type="button"
+              onClick={onRestorePrevious}
+              className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer whitespace-nowrap"
+            >
+              恢复导入前副本
             </button>
 
             <button

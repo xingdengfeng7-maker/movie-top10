@@ -22,7 +22,8 @@ export function formatStep(step: number): string {
 }
 
 export function formatScore(value: number, step: number): string {
-  const dec = getDisplayDecimals(step);
+  // 切换为粗步进后仍显示原来的两位小数。
+  const dec = Math.max(getDisplayDecimals(step), Math.min(2, getStepDecimals(value)));
   return Number(value).toFixed(dec);
 }
 
@@ -34,7 +35,7 @@ export function validateScoreStep(raw: number | string): number | null {
   if (!Number.isFinite(num) || num < MIN_SCORE_STEP || num > MAX_SCORE_STEP) {
     return null;
   }
-  return Number(num.toFixed(2));
+  return Number(num.toFixed(2)) === num ? num : null;
 }
 
 /**
@@ -43,11 +44,19 @@ export function validateScoreStep(raw: number | string): number | null {
 export function snapScore(raw: number, step: number): number {
   const num = Number(raw);
   if (!Number.isFinite(num)) return 0;
-  const safeStep = validateScoreStep(step) ?? DEFAULT_SCORE_STEP;
-  const clamped = Math.max(0, Math.min(10, num));
-  const snapped = Math.round(clamped / safeStep) * safeStep;
-  const bounded = Math.max(0, Math.min(10, snapped));
-  return Number(bounded.toFixed(Math.max(1, getStepDecimals(safeStep))));
+  const unit = Math.round((validateScoreStep(step) ?? DEFAULT_SCORE_STEP) * 100);
+  const value = Math.max(0, Math.min(10, num)) * 100;
+  const lower = Math.floor(value / unit) * unit;
+  const upper = Math.min(1000, lower + unit);
+  return (value + 1e-10 >= (lower + upper) / 2 ? upper : lower) / 100;
+}
+
+// 10 永远是终点。即使最后一格不足一个步进，也能原路返回。
+export function adjacentScore(value: number, step: number, direction: -1 | 1): number {
+  const unit = Math.round((validateScoreStep(step) ?? DEFAULT_SCORE_STEP) * 100);
+  const index = value * 100 / unit;
+  const next = direction > 0 ? Math.floor(index + 1e-10) + 1 : Math.ceil(index - 1e-10) - 1;
+  return Math.max(0, Math.min(1000, next * unit)) / 100;
 }
 
 export function getWeightSum(dimensions: DimensionConfig[]): number {

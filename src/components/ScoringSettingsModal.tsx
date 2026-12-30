@@ -1,3 +1,4 @@
+import { Modal } from './Modal';
 import { useEffect, useState } from 'react';
 import { allowPersonalKey, hasServerKey, readPersonalKey, savePersonalKey } from '@/lib/tmdb';
 import { X } from 'lucide-react';
@@ -57,15 +58,6 @@ export function ScoringSettingsModal({
     setDraftDims(settings.dimensions.map((d) => ({ ...d })));
   }, [open, settings]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const keyStatusLabel = hasServerKey
@@ -110,23 +102,8 @@ export function ScoringSettingsModal({
   };
 
   return (
-    <div
-      className={`fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4 ${themeClass}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="scoring-settings-title"
-        className="w-full max-w-lg rounded-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--cv-surface)',
-          border: '1px solid var(--cv-border)',
-          color: 'var(--cv-text)',
-        }}
-      >
+    <Modal titleId="scoring-settings-title" themeClass={themeClass} onClose={onClose}>
+      <div className="modal-panel max-w-lg">
         <div
           className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 flex items-start justify-between gap-3 border-b"
           style={{
@@ -234,9 +211,11 @@ export function ScoringSettingsModal({
                 </span>
                 <input
                   type="number"
+                  aria-label="评分步进"
+                  inputMode="decimal"
                   min={0.05}
                   max={5}
-                  step={0.05}
+                  step={0.01}
                   value={stepText}
                   onChange={(e) => setStepText(e.target.value)}
                   className="cv-num-input w-16 rounded px-2 py-1 text-right tnum text-sm font-semibold"
@@ -280,7 +259,7 @@ export function ScoringSettingsModal({
 
             {validStep === null && (
               <p className="text-xs mt-1.5" style={{ color: 'var(--cv-err)' }}>
-                请输入 0.05 到 5 之间的有效步进（如 0.1、0.25、0.5 或 1）。
+                请输入 0.05 到 5 之间的步进，最多两位小数。
               </p>
             )}
           </section>
@@ -317,6 +296,8 @@ export function ScoringSettingsModal({
                   <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                     <input
                       type="number"
+                      aria-label={`${dim.label}权重（百分比）`}
+                      inputMode="numeric"
                       min={0}
                       max={100}
                       step={1}
@@ -386,6 +367,6 @@ export function ScoringSettingsModal({
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

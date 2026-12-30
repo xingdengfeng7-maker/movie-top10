@@ -99,6 +99,8 @@ export function MovieRankRow({
           <button
             type="button"
             onClick={onPickPoster}
+            data-poster-rank={rank}
+            aria-label={`更换第 ${rank} 名《${movie.title}》的电影或海报`}
             title="点击更换电影或海报"
             className="cv-focus poster-wrap relative poster-frame cursor-pointer text-left"
           >
@@ -202,6 +204,7 @@ export function MovieRankRow({
             {/* 左：拉宽后的唯一简洁文本框 */}
             <div className="relative min-w-0 flex flex-col">
               <textarea
+                aria-label={`第 ${rank} 名《${movie.title}》短评`}
                 value={movie.review}
                 onFocus={() => { reviewGroup.current = {}; }}
                 onChange={(e) => onReviewChange(e.target.value, reviewGroup.current)}
@@ -223,6 +226,7 @@ export function MovieRankRow({
 
             {/* 右：融合总分 + 264px 直操六维雷达图 */}
             <RadarScoreCard
+              key={movie.id}
               movieId={movie.id}
               scores={movie.scores}
               dimensions={dimensions}

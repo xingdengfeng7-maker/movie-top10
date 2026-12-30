@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { exportPng } from '@/lib/export';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { exportPng, pngSize, type PngScale } from '@/lib/export';
 import { Printer, ArrowLeft, Download, Loader2 } from 'lucide-react';
 import { BoardHeader } from '@/components/BoardHeader';
 import { RadarScoreCard } from '@/components/RadarScoreCard';
@@ -31,19 +31,45 @@ export function ExportBoardView({
   onBackToEdit,
 }: ExportBoardViewProps) {
   const board = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState<PngScale | null>(null);
   const [error, setError] = useState('');
-  async function download() {
-    if (!board.current || busy) return;
-    setBusy(true);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const root = board.current!;
+    const measure = () => setSize({ width: root.offsetWidth, height: root.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+      active.current?.abort();
+    };
+  }, [slots, dimensions]);
+
+  const standard = pngSize(size.width, size.height, 1);
+  const high = pngSize(size.width, size.height, 2);
+  const hint = !standard.allowed ? '长图尺寸超限，请缩短短评或打印为 PDF。'
+    : !high.allowed ? '2× 尺寸超限，可下载 1× PNG 或打印为 PDF。'
+    : high.large ? '长图较大，内存有限时建议下载 1× PNG。'
+    : '已隐藏空名次和编辑控件。';
+  async function download(scale: PngScale) {
+    if (!board.current || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(scale);
     setError('');
     try {
-      await exportPng(board.current, `${year}-年度电影${mode === 'best' ? '十佳' : '十烂'}.png`);
+      const filename = `${year}-年度电影${mode === 'best' ? '十佳' : '十烂'}${scale === 1 ? '-1x' : ''}.png`;
+      await exportPng(board.current, filename, scale, controller.signal);
     } catch (reason) {
-      setError(reason instanceof Error && /[\u4e00-\u9fff]/.test(reason.message)
-        ? reason.message : '导出失败，请更换海报或打印为 PDF');
+      if (controller.signal.aborted) return;
+      const message = reason instanceof Error && /[\u4e00-\u9fff]/.test(reason.message)
+        ? reason.message : '导出失败';
+      setError(message + (scale === 2 ? '。也可尝试 1× PNG 或打印为 PDF。' : '。也可打印为 PDF。'));
     } finally {
-      setBusy(false);
+      active.current = null;
+      setBusy(null);
     }
   }
   const filledEntries = slots
@@ -65,16 +91,19 @@ export function ExportBoardView({
           color: 'var(--cv-muted)',
         }}
       >
-        <span className="min-w-0">
-          {error ? (
-            <span role="alert" style={{ color: 'var(--cv-err)' }}>
-              {error}
-            </span>
-          ) : (
-            '净版预览已自动隐藏空名次、编辑控件与输入框边框，可直接导出高清长图或打印为 PDF。'
+        <div className="min-w-0 space-y-1 break-words">
+          {error && <p role="alert" style={{ color: 'var(--cv-err)' }}>{error}</p>}
+          {filledEntries.length > 0 && (
+            <>
+              <p>{hint}</p>
+              <p className="tnum flex flex-wrap gap-x-4 gap-y-1">
+                <span className="whitespace-nowrap">1× {standard.label}</span>
+                <span className="whitespace-nowrap">2× {high.label}</span>
+              </p>
+            </>
           )}
-        </span>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        </div>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onBackToEdit}
@@ -92,15 +121,26 @@ export function ExportBoardView({
             <Printer className="w-3.5 h-3.5" />
             打印 / 存为 PDF
           </button>
-          <button
-            type="button"
-            disabled={busy || !filledEntries.length}
-            onClick={download}
-            className="cv-focus cv-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-            {busy ? '正在生成长图…' : '下载 2× PNG'}
-          </button>
+          {busy ? (
+            <button type="button" onClick={() => active.current?.abort()}
+              className="cv-focus cv-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded cursor-pointer">
+              <Loader2 size={14} className="animate-spin" />
+              取消生成 {busy}× PNG
+            </button>
+          ) : (
+            ([1, 2] as const).map(scale => (
+              <button
+                key={scale}
+                type="button"
+                disabled={!filledEntries.length || !(scale === 2 ? high : standard).allowed}
+                onClick={() => download(scale)}
+                className={`cv-focus ${scale === 2 ? 'cv-btn-primary' : 'cv-btn-secondary'} inline-flex items-center gap-1.5 px-3 py-1.5 rounded cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed`}
+              >
+                <Download size={14} />
+                下载 {scale}× PNG
+              </button>
+            ))
+          )}
         </div>
       </div>
 
@@ -145,6 +185,7 @@ export function ExportBoardView({
           ) : (
             filledEntries.map(({ slot, rank }) => {
               const movie = slot.movie!;
+              const longReview = movie.review.length > 500 || movie.review.split('\n').length > 28;
               const rankLabel = String(rank).padStart(2, '0');
               const metaParts = [movie.year, movie.director, movie.genre].filter(
                 Boolean,
@@ -153,7 +194,7 @@ export function ExportBoardView({
               return (
                 <article
                   key={slot.slotId}
-                  className="rounded-md p-4 sm:p-5"
+                  className={`rounded-md p-4 sm:p-5 ${longReview ? 'long-review' : ''}`}
                   style={{
                     backgroundColor: 'var(--cv-surface)',
                     border: '1px solid var(--cv-border)',

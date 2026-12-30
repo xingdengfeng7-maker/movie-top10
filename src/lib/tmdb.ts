@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { buildFallbackPoster } from './demo-posters';
+import { RateLimitError, requestSignal, tmdbFetch } from './tmdbRequests';
 import type { MovieSearchResult, PosterOption } from '@/types/search';
 
 const LOCAL_KEY = 'movie-top10-tmdb-key';
@@ -7,15 +8,23 @@ export const hasServerKey = __TMDB_CONFIGURED__;
 
 export const allowPersonalKey = import.meta.env.DEV;
 
+let status: { configured: boolean; expires: number } | undefined;
+
 export async function serverAvailable(signal: AbortSignal): Promise<boolean> {
+  if (status && status.expires > Date.now()) return status.configured;
   try {
-    const response = await fetch('/tmdb-api/status', {
-      cache: 'no-store', credentials: 'omit', redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    const response = await tmdbFetch('/tmdb-api/status', {
+      cache: 'no-store',
+      signal: requestSignal(signal, AbortSignal.timeout(5000)),
     });
-    return response.ok && (await response.json()).configured === true;
-  } catch {
-    return false;
+    if (!response.ok) throw new Error();
+    const { configured } = await response.json();
+    if (typeof configured !== 'boolean' || signal.aborted) throw new Error();
+    status = { configured, expires: Date.now() + 60_000 };
+    return configured;
+  } catch (error) {
+    if (error instanceof RateLimitError) throw error;
+    throw new Error('暂时无法检查 TMDB 服务，请稍后重试。');
   }
 }
 
@@ -40,39 +49,54 @@ export function hasTmdbKey() {
 
 class ApiError extends Error {}
 
+// 仅在生产页面的内存中复用已校验的数据，个人 Key 和开发模式不参与缓存。
+const recent = new Map<string, { expires: number; data: unknown }>();
+
 async function request<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, signal: AbortSignal) {
-  const response = await fetch('/tmdb-api/' + path + '?' + new URLSearchParams(params), {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+  signal.throwIfAborted();
+  const url = '/tmdb-api/' + path + '?' + new URLSearchParams(params);
+  const cached = recent.get(url);
+  if (cached && cached.expires > Date.now()) return schema.parse(cached.data);
+  recent.delete(url);
+  const response = await tmdbFetch(url, {
+    signal: requestSignal(signal, AbortSignal.timeout(10000)),
     headers: !allowPersonalKey || hasServerKey ? {} : { 'X-TMDB-Key': readPersonalKey() },
-    credentials: 'omit',
-    redirect: 'error',
   });
   if (response.status === 401 || response.status === 403) throw new ApiError('TMDB 授权失败，请检查服务配置');
-  if (response.status === 429) throw new ApiError('TMDB 请求过于频繁，请稍后再试');
-  if (response.status === 503) throw new ApiError('当前站点未配置 TMDB');
+  if (response.status === 503) {
+    status = undefined;
+    throw new ApiError('当前站点未配置 TMDB');
+  }
   if (response.status === 504) throw new ApiError('TMDB 请求超时，请稍后重试');
   if (!response.ok) throw new Error();
-  return schema.parse(await response.json());
+  const data = schema.parse(await response.json());
+  signal.throwIfAborted();
+  if (!allowPersonalKey) {
+    if (recent.size >= 24) recent.delete(recent.keys().next().value!);
+    recent.set(url, { data, expires: Date.now() + 60_000 });
+  }
+  return data;
 }
 
 async function localized<T>(load: (language: string) => Promise<T>, incomplete: (value: T) => boolean, signal: AbortSignal) {
-  let zh: T | undefined;
+  let zh: T;
   try {
     zh = await load('zh-CN');
-    if (!incomplete(zh)) return { zh };
   } catch (error) {
-    if (signal.aborted || error instanceof ApiError) throw error;
+    if (signal.aborted || error instanceof ApiError || error instanceof RateLimitError) throw error;
+    throw new Error('TMDB 暂时无法连接，请检查网络或同源代理');
   }
+  // 只在中文响应缺字段或无结果时补查英文，传输失败不重复请求。
+  if (!incomplete(zh)) return { zh };
   try {
     return { zh, en: await load('en-US') };
   } catch (error) {
-    if (zh) return { zh };
-    if (error instanceof ApiError) throw error;
-    throw new Error('TMDB 暂时无法连接，请检查网络或同源代理');
+    if (signal.aborted || error instanceof RateLimitError) throw error;
+    return { zh, fallbackFailed: true };
   }
 }
 
-const text = z.string().nullish();
+const text = z.string().trim().nullish();
 const film = z.object({
   id: z.int().positive(), title: text, original_title: text, release_date: text, poster_path: text,
 });
@@ -86,18 +110,19 @@ const detail = film.extend({
 });
 
 function imagePath(path?: string | null, size = 'w185') {
-  return path && /^\/[\w-]+\.[a-z]+$/i.test(path) ? '/tmdb-img/' + size + path : '';
+  return path && /^\/[\w-]{1,128}\.(?:jpe?g|png|webp)$/i.test(path) ? '/tmdb-img/' + size + path : '';
 }
 
 export async function searchMovies(query: string, signal: AbortSignal): Promise<MovieSearchResult[]> {
-  const { zh, en } = await localized(
+  const { zh, en, fallbackFailed } = await localized(
     language => request('search/movie', { query, language }, results, signal),
     data => !data.results.length || data.results.some(item => !item.title), signal,
   );
-  const list = zh?.results.length ? zh.results : en?.results ?? [];
+  if (!zh.results.length && fallbackFailed) throw new Error('英文检索失败，请稍后重试');
+  const list = zh.results.length ? zh.results : en?.results ?? [];
   return list.map(item => {
     const fallback = en?.results.find(other => other.id === item.id);
-    const title = item.title || fallback?.title || item.original_title || '未命名电影';
+    const title = item.title || fallback?.title || item.original_title || fallback?.original_title || '未命名电影';
     return {
       source: 'tmdb', externalId: String(item.id), title,
       originalTitle: item.original_title || fallback?.original_title || '',
@@ -117,7 +142,7 @@ export async function movieDetails(item: MovieSearchResult, signal: AbortSignal)
     language => request('movie/' + item.externalId, {
       language, append_to_response: 'credits,images', include_image_language: 'zh,en,null',
     }, detail, signal),
-    data => !data.title || !data.release_date || !directors(data) || !data.genres?.length || !data.images?.posters.length,
+    data => !data.title || !data.release_date || !directors(data) || !data.genres?.length,
     signal,
   );
   const posters = new Map<string, PosterOption>();
@@ -137,12 +162,13 @@ export async function movieDetails(item: MovieSearchResult, signal: AbortSignal)
   }
   const choices = [...posters.values()].sort((a, b) => Number(b.language === 'zh') - Number(a.language === 'zh'));
   const genre = zh?.genres?.length ? zh.genres : en?.genres;
+  const originalTitle = zh.original_title || en?.original_title || item.originalTitle.trim();
+  const title = zh.title || en?.title || originalTitle || item.title.trim() || '未命名电影';
   return {
-    ...item, title: zh?.title || en?.title || item.title,
-    originalTitle: zh?.original_title || en?.original_title || item.originalTitle,
+    ...item, title, originalTitle,
     year: (zh?.release_date || en?.release_date || item.year).slice(0, 4),
     director: directors(zh) || directors(en) || '',
     genre: genre?.map(g => g.name).join(' / ') ?? '',
-    posters: choices, posterUrl: choices[0]?.fullUrl || buildFallbackPoster(item.title),
+    posters: choices, posterUrl: choices[0]?.fullUrl || buildFallbackPoster(title),
   };
 }

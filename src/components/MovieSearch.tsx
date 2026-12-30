@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Loader2, Search, X } from 'lucide-react';
 import { TmdbLogo } from '@/components/TmdbLogo';
-import { buildFallbackPoster } from '@/lib/demo-posters';
+import { PosterThumbnail } from './PosterThumbnail';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
 import { allowPersonalKey, hasTmdbKey, movieDetails, searchMovies, serverAvailable } from '@/lib/tmdb';
-import type { MovieSearchResult } from '@/types/search';
+import type { ManualDraft, MovieSearchResult } from '@/types/search';
 
 interface Props {
+  selected?: MovieSearchResult;
+  setSelected: (item?: MovieSearchResult) => void;
   onSelect: (item: MovieSearchResult) => void;
-  onManual: (item: MovieSearchResult) => void;
+  onManual: (item: ManualDraft) => void;
 }
 
 function languageLabel(code?: string | null): string {
@@ -18,37 +20,41 @@ function languageLabel(code?: string | null): string {
   return '无字';
 }
 
-export function MovieSearch({ onSelect, onManual }: Props) {
+export function MovieSearch({ selected, setSelected, onSelect, onManual }: Props) {
   const [query, setQuery] = useState('');
   const [online, setOnline] = useState<MovieSearchResult[]>([]);
-  const [selected, setSelected] = useState<MovieSearchResult>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const active = useRef<AbortController | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(() => allowPersonalKey ? hasTmdbKey() : null);
-  const [visibleCount, setVisibleCount] = useState(10);
+  const [visibleCount, setVisibleCount] = useState(1);
+  const [resultCount, setResultCount] = useState(4);
+  const [statusError, setStatusError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [composing, setComposing] = useState(false);
   useEffect(() => {
     if (allowPersonalKey) return;
     const controller = new AbortController();
     void serverAvailable(controller.signal).then(available => {
       if (!controller.signal.aborted) setEnabled(available);
+    }).catch((reason: Error) => {
+      if (controller.signal.aborted) return;
+      setStatusError(reason.message);
+      setEnabled(false);
     });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
   const term = query.trim();
   const demos = DEMO_CATALOG.filter(item =>
     [item.title, item.originalTitle, item.director, item.year]
       .some(field => field.toLowerCase().includes(term.toLowerCase())));
   const matches = online.length ? online : demos;
-  const fallback = (img: HTMLImageElement, title: string) => {
-    if (!img.src.startsWith('data:')) img.src = buildFallbackPoster(title);
-  };
-
   useEffect(() => {
     setOnline([]);
+    setResultCount(4);
     setError('');
     setBusy('');
-    if (!enabled || !term) return;
+    if (!enabled || !term || composing) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy('正在检索 TMDB…');
@@ -66,7 +72,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
       clearTimeout(timer);
       active.current?.abort();
     };
-  }, [term, enabled]);
+  }, [term, enabled, composing, attempt]);
 
   async function choose(item: MovieSearchResult) {
     if (item.source === 'demo') return onSelect(item);
@@ -74,11 +80,14 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     const controller = new AbortController();
     active.current = controller;
     setError('');
-    setVisibleCount(10);
     setBusy('正在读取影片资料和海报…');
     try {
       const data = await movieDetails(item, controller.signal);
-      if (!controller.signal.aborted) setSelected(data);
+      if (!controller.signal.aborted) {
+        // 结果不足四部且最多两版时，可直接展示全部海报。其余情况只预载默认封面。
+        setVisibleCount(online.length >= 4 || (data.posters?.length ?? 0) > 2 ? 1 : 2);
+        setSelected(data);
+      }
     } catch (reason) {
       if (!controller.signal.aborted) {
         setOnline([]);
@@ -107,19 +116,18 @@ export function MovieSearch({ onSelect, onManual }: Props) {
 
   if (selected) {
     const meta = [selected.year, selected.director, selected.genre].filter(Boolean).join(' / ');
+    const preview = selected.posters?.find(p => p.fullUrl === selected.posterUrl)?.previewUrl ?? selected.posterUrl;
     return (
       <section className="flex flex-col flex-1 min-h-0 text-xs">
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5">
             <div className="w-32 sm:w-40 shrink-0 poster-frame">
-              <img
+              <PosterThumbnail
                 className="w-full h-full object-cover block"
-                src={selected.posterUrl}
+                src={preview}
+                title={selected.title}
                 alt="选中海报"
-                onError={event => {
-                  fallback(event.currentTarget, selected.title);
-                  setError('海报预览失败，请换一版或上传本地图片');
-                }}
+                onFailure={setError}
               />
             </div>
 
@@ -178,10 +186,11 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                             backgroundColor: 'var(--cv-surface-2)',
                           }}
                         >
-                          <img
+                          <PosterThumbnail
                             alt=""
-                            loading="lazy"
+                            title={selected.title}
                             src={option.previewUrl}
+                            onRateLimit={setError}
                             className="w-full aspect-[2/3] object-cover block"
                           />
                           {activePoster && (
@@ -219,7 +228,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                       type="button"
                       className="cv-focus cv-btn-secondary rounded px-3 py-1.5 cursor-pointer disabled:opacity-45"
                       disabled={!!busy}
-                      onClick={() => setVisibleCount(n => n + 10)}
+                      onClick={() => setVisibleCount(n => n + 5)}
                     >
                       加载更多海报
                     </button>
@@ -235,21 +244,21 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               </div>
             </div>
           </div>
-
-          {error && (
-            <p
-              role="alert"
-              className="rounded px-3 py-2 text-xs leading-relaxed"
-              style={{
-                color: 'var(--cv-err)',
-                border: '1px solid var(--cv-err)',
-                backgroundColor: 'var(--cv-surface-2)',
-              }}
-            >
-              {error}
-            </p>
-          )}
         </div>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded px-3 py-2 text-xs leading-relaxed"
+            style={{
+              color: 'var(--cv-err)',
+              border: '1px solid var(--cv-err)',
+              backgroundColor: 'var(--cv-surface-2)',
+            }}
+          >
+            {error}
+          </p>
+        )}
 
         <div
           className="shrink-0 px-4 sm:px-5 py-3 flex flex-wrap items-center gap-2 border-t"
@@ -260,11 +269,9 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         >
           <button
             type="button"
+            autoFocus
             disabled={!!busy}
-            onClick={() => {
-              setError('');
-              setSelected(undefined);
-            }}
+            onClick={() => setSelected(undefined)}
             className="cv-focus cv-btn-secondary mr-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded cursor-pointer disabled:opacity-45"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -292,9 +299,17 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     );
   }
 
-  const notice = enabled === null ? '正在检查 TMDB 服务…'
+  const notice = statusError || (enabled === null ? '正在检查 TMDB 服务…'
     : !enabled ? (allowPersonalKey ? '未配置 TMDB Key，可在评分设置中填写。' : '本站暂未启用 TMDB 或服务不可用。')
-    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : '');
+    : error || (term && !online.length ? 'TMDB 未找到匹配影片。' : ''));
+
+  const switchToManual = () => onManual({
+    title: term,
+    originalTitle: '',
+    year: '',
+    director: '',
+    genre: '',
+  });
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3 text-xs">
@@ -309,6 +324,12 @@ export function MovieSearch({ onSelect, onManual }: Props) {
           type="search"
           maxLength={100}
           value={query}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={event => {
+            // Firefox 可能先结束组词再派发 input，重渲染前同步已提交的片名。
+            setQuery(event.currentTarget.value);
+            setComposing(false);
+          }}
           onChange={event => setQuery(event.target.value)}
           placeholder={enabled ? '输入中文或英文片名检索 TMDB' : '检索示范片库中的片名、导演或年份'}
           className="cv-input w-full rounded-md pl-9 pr-8 py-2 text-sm"
@@ -343,11 +364,24 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         {(busy || enabled === null) && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
         {online.length > 0 && !busy && <TmdbLogo size="sm" />}
         <span>
-          {busy ||
+          {busy || (online.length > 0 && error) ||
             (online.length
               ? `TMDB 在线结果（共 ${online.length} 部）· 数据由 TMDB 提供（非官方认证），选择电影后可预览多版海报`
               : `${notice} 当前显示示范片库，可切换至手动录入。`)}
         </span>
+        {!busy && (error || statusError) && (
+          <button
+            type="button"
+            className="cv-focus cv-btn-secondary rounded px-3 py-1.5 cursor-pointer"
+            onClick={() => {
+              setStatusError('');
+              if (!allowPersonalKey) setEnabled(null);
+              setAttempt(n => n + 1);
+            }}
+          >
+            重试检索
+          </button>
+        )}
       </p>
 
       {busy ? (
@@ -380,7 +414,7 @@ export function MovieSearch({ onSelect, onManual }: Props) {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {matches.map(item => (
+          {matches.slice(0, resultCount).map(item => (
             <button
               key={`${item.source}-${item.externalId}`}
               type="button"
@@ -398,13 +432,12 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               }}
             >
               <div className="w-12 shrink-0 poster-frame">
-                <img
+                <PosterThumbnail
                   alt=""
+                  title={item.title}
                   className="w-full h-full object-cover block"
                   src={item.posterUrl}
-                  onError={event => {
-                    fallback(event.currentTarget, item.title);
-                  }}
+                  onRateLimit={setError}
                 />
               </div>
               <span className="min-w-0 flex-1 space-y-0.5">
@@ -443,7 +476,16 @@ export function MovieSearch({ onSelect, onManual }: Props) {
               </span>
             </button>
           ))}
-          {!matches.length && (
+          {resultCount < matches.length && (
+            <button
+              type="button"
+              className="cv-focus cv-btn-secondary sm:col-span-2 rounded px-3 py-2 cursor-pointer"
+              onClick={() => setResultCount(n => n + 4)}
+            >
+              加载更多影片
+            </button>
+          )}
+          {enabled !== null && !matches.length && (
             <div
               className="sm:col-span-2 py-8 px-4 rounded-md text-center space-y-2.5"
               style={{
@@ -452,14 +494,23 @@ export function MovieSearch({ onSelect, onManual }: Props) {
                 color: 'var(--cv-muted)',
               }}
             >
-              <p>未找到匹配的示范影片，可清空检索词或切换至「手动录入 / 本地上传海报」。</p>
-              <button
-                type="button"
-                className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
-                onClick={() => setQuery('')}
-              >
-                查看全部示范电影
-              </button>
+              <p>没有找到匹配的影片。转到手动录入后会保留你输入的片名。</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
+                  onClick={() => setQuery('')}
+                >
+                  查看全部示范电影
+                </button>
+                <button
+                  type="button"
+                  className="cv-focus cv-btn-secondary px-3 py-1.5 rounded cursor-pointer"
+                  onClick={switchToManual}
+                >
+                  转手动录入
+                </button>
+              </div>
             </div>
           )}
         </div>

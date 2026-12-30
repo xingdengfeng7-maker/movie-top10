@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-2026-12-28，[年度电影十佳与十烂](https://movie-top10.vercel.app)已在 Vercel 上线。Stage 5 的 GitHub CI、无 Key Preview 和正式域名回归通过。实体设备仍按[设备清单](Stage4-Device-Checklist.md)单独验收。v1.0.0 标签和 Release 暂缓，待单独授权。
+2026-12-28，[年度电影十佳与十烂](https://movie-top10.vercel.app)已在 Vercel 上线。Stage 5 的 GitHub CI、无 Key Preview 和正式域名回归通过。[v1.0.0 正式版](https://github.com/xingdengfeng7-maker/movie-top10/releases/tag/v1.0.0)已发布，标签指向 `4e7a17b`。本文记录 v1.0.0 上线时的结果。实体设备仍按[设备清单](Stage4-Device-Checklist.md)单独验收。
 
 ## Stage 5 上线记录
 

@@ -17,6 +17,10 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { AboutModal } from '@/components/AboutModal';
+import { ArchiveRecovery } from '@/components/ArchiveRecovery';
+import { prepareImport, type ImportSource } from '@/lib/importArchive';
+import { downloadBackup, planBackup } from '@/lib/backup';
+import { BackupModal } from '@/components/BackupModal';
 import { BoardHeader } from '@/components/BoardHeader';
 import { EmptyRankSlot } from '@/components/EmptyRankSlot';
 import { ExportBoardView } from '@/components/ExportBoardView';
@@ -40,19 +44,19 @@ import {
   getDisplayDecimals,
 } from '@/lib/scoring';
 import {
-  downloadSnapshotJson,
   loadSnapshot,
-  parseSnapshotJson,
+  MAX_BACKUP_BYTES,
   type Archive,
 } from '@/lib/storage';
 import type {
   DimensionKey,
   ListMode,
+  MovieDetails,
+  MovieChange,
   ScoringSettings,
   ThemeMode,
   ViewMode,
 } from '@/types/movie';
-import type { MovieSearchResult } from '@/types/search';
 
 export function App() {
   const [initial, setInitial] = useState<Archive>();
@@ -78,21 +82,7 @@ export function App() {
         }}
       >
         {error ? (
-          <div role="alert" className="space-y-3">
-            <p className="font-serif-display text-base font-bold" style={{ color: 'var(--cv-err)' }}>
-              无法加载本地档案
-            </p>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--cv-muted)' }}>
-              原始数据已保留。请检查浏览器存储权限后重试：{error}
-            </p>
-            <button
-              type="button"
-              className="cv-focus cv-btn-secondary px-3.5 py-1.5 rounded text-xs cursor-pointer"
-              onClick={() => location.reload()}
-            >
-              重新加载
-            </button>
-          </div>
+          <ArchiveRecovery error={error} onRecovered={setInitial} />
         ) : (
           <p className="text-xs tracking-wide" style={{ color: 'var(--cv-muted)' }}>
             正在读取年度档案…
@@ -104,8 +94,9 @@ export function App() {
 }
 
 function Workbench({ initial }: { initial: Archive }) {
-  const { snapshot, setSnapshot, updateActiveSlots, restore, travel, canUndo, canRedo, status, retry } = useArchive(initial);
+  const { snapshot, setSnapshot, updateActiveSlots, restore, restoring, travel, canUndo, canRedo, status, retry } = useArchive(initial);
   const [viewMode, setViewMode] = useState<ViewMode>('edit');
+  const [backupPlan, setBackupPlan] = useState<ReturnType<typeof planBackup>>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [pickerState, setPickerState] = useState<{
@@ -113,7 +104,11 @@ function Workbench({ initial }: { initial: Archive }) {
     slotIndex: number;
     initialTab: PickerInitialTab;
   }>({ open: false, slotIndex: 0, initialTab: 'search' });
-  const [toast, setToast] = useState<string | null>(null);
+  const openPicker = (slotIndex: number, initialTab: PickerInitialTab = 'search') => {
+    setPickerState({ open: true, slotIndex, initialTab });
+  };
+  const [notification, setToast] = useState<string | null>(null);
+  const toast = restoring ? '正在校验并载入档案…' : notification;
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -127,7 +122,7 @@ function Workbench({ initial }: { initial: Archive }) {
   }, []);
 
   useEffect(() => {
-    if (settingsOpen || aboutOpen || pickerState.open || viewMode !== 'edit') return;
+    if (backupPlan || settingsOpen || aboutOpen || pickerState.open || viewMode !== 'edit') return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof HTMLElement &&
@@ -139,7 +134,7 @@ function Workbench({ initial }: { initial: Archive }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pickerState.open, settingsOpen, aboutOpen, travel, viewMode]);
+  }, [backupPlan, pickerState.open, settingsOpen, aboutOpen, travel, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -230,66 +225,31 @@ function Workbench({ initial }: { initial: Archive }) {
     );
   };
 
-  const handleSelectSearchResult = (result: MovieSearchResult) => {
+  const handleSaveMovie = (details: MovieDetails, change: MovieChange) => {
     const idx = pickerState.slotIndex;
-    const defaultBase = snapshot.activeMode === 'best' ? 8.0 : 3.0;
-    updateActiveSlots((slots) =>
-      slots.map((slot, i) => {
-        if (i !== idx) return slot;
-        const prev = slot.movie;
-        return {
-          ...slot,
-          movie: {
-            id: prev?.id ?? createId('mov'),
-            source: result.source,
-            externalId: result.externalId,
-            title: result.title,
-            originalTitle: result.originalTitle,
-            year: result.year,
-            director: result.director,
-            genre: result.genre,
-            posterUrl: result.posterUrl,
-            review: prev?.review ?? '',
-            scores: prev?.scores ?? createDefaultScores(defaultBase),
-          },
-        };
-      }),
-    );
-    showToast(`已填入第 ${idx + 1} 名：${result.title}`);
-  };
-
-  const handleSubmitManual = (payload: {
-    title: string;
-    originalTitle: string;
-    year: string;
-    director: string;
-    genre: string;
-    posterUrl: string;
-  }) => {
-    const idx = pickerState.slotIndex;
-    const defaultBase = snapshot.activeMode === 'best' ? 8.0 : 3.0;
-    updateActiveSlots((slots) =>
-      slots.map((slot, i) => {
-        if (i !== idx) return slot;
-        const prev = slot.movie;
-        return {
-          ...slot,
-          movie: {
-            id: prev?.id ?? createId('mov'),
-            source: 'manual',
-            title: payload.title,
-            originalTitle: payload.originalTitle,
-            year: payload.year,
-            director: payload.director,
-            genre: payload.genre,
-            posterUrl: payload.posterUrl,
-            review: prev?.review ?? '',
-            scores: prev?.scores ?? createDefaultScores(defaultBase),
-          },
-        };
-      }),
-    );
-    showToast(`已保存第 ${idx + 1} 名：${payload.title}`);
+    const base = snapshot.activeMode === 'best' ? 8 : 3;
+    const id = createId('mov');
+    updateActiveSlots(slots => slots.map((slot, i) => {
+      if (i !== idx) return slot;
+      const current = slot.movie;
+      const retain = change !== 'reset' ? current : null;
+      return {
+        ...slot,
+        movie: {
+          ...details,
+          id: change === 'same' && current ? current.id : id,
+          review: retain?.review ?? '',
+          scores: retain?.scores ?? createDefaultScores(base),
+        },
+      };
+    }));
+    showToast(`已更新第 ${idx + 1} 名：${details.title}`);
+    // 空位按钮在填入后被移除，将焦点交给同一名次的新海报。
+    if (!activeSlots[idx].movie) {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>(`button[data-poster-rank="${idx + 1}"]`)?.focus({ preventScroll: true });
+      });
+    }
   };
 
   const handleSortByScore = () => {
@@ -336,20 +296,25 @@ function Workbench({ initial }: { initial: Archive }) {
     showToast(`已切换至 ${year} 年度榜单`);
   };
 
-  const handleImportJson = async (file: File) => {
+  const handleImportJson = async (source: ImportSource) => {
     try {
-      const text = await file.text();
-      const parsed = parseSnapshotJson(text);
-      restore(parsed);
-      showToast('已载入备份数据');
+      setToast(null);
+      if (await restore(() => prepareImport(source, snapshot))) showToast('已载入备份数据');
     } catch (error) {
-      showToast(`导入失败 · ${error instanceof Error ? error.message : '无法读取文件'}`);
+      const reason = error instanceof DOMException ? '无法读写档案，请检查存储空间与权限'
+        : error instanceof Error ? error.message : '无法读取文件';
+      showToast(`导入失败 · ${reason}`);
     }
   };
 
-  const backup = () => {
+  const backup = (annual = false) => {
     try {
-      downloadSnapshotJson(snapshot);
+      const plan = planBackup(snapshot);
+      if (annual || !plan.full || plan.size >= MAX_BACKUP_BYTES * 0.75) {
+        setBackupPlan(plan);
+        return;
+      }
+      downloadBackup(plan.full);
       showToast('已导出 JSON 备份');
     } catch (error) {
       showToast(`备份失败 · ${error instanceof Error ? error.message : '无法下载文件'}`);
@@ -370,7 +335,7 @@ function Workbench({ initial }: { initial: Archive }) {
   const pickerSlot = activeSlots[pickerState.slotIndex];
 
   return (
-    <div className={`app-root ${themeClass}`}>
+    <div className={`app-root ${themeClass}`} inert={restoring}>
       <TopBar
         years={years}
         activeYear={snapshot.activeYear}
@@ -421,7 +386,7 @@ function Workbench({ initial }: { initial: Archive }) {
               <button
                 type="button"
                 className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer"
-                onClick={backup}
+                onClick={() => backup()}
               >
                 下载本页副本
               </button>
@@ -468,7 +433,9 @@ function Workbench({ initial }: { initial: Archive }) {
               filledCount={filledCount}
               averageScore={avgScore}
               onSortByScore={handleSortByScore}
-              onExportJson={backup}
+              onExportJson={() => backup()}
+              onAnnualBackup={() => backup(true)}
+              onRestorePrevious={() => handleImportJson('previous')}
               editorTools={
                 <div className="flex items-center gap-2">
                   <span
@@ -528,7 +495,7 @@ function Workbench({ initial }: { initial: Archive }) {
                   </div>
                 </div>
               }
-              onImportJson={handleImportJson}
+              onImportJson={file => handleImportJson({ files: [file] })}
               onClearBoard={handleClearBoard}
               onOpenSettings={() => setSettingsOpen(true)}
               onSwitchExport={() => setViewMode('export')}
@@ -558,13 +525,7 @@ function Workbench({ initial }: { initial: Archive }) {
                         mode={snapshot.activeMode}
                         onMove={(dir) => handleMove(index, dir)}
                         onClear={() => handleClearSlot(index)}
-                        onPickPoster={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'search',
-                          })
-                        }
+                        onPickPoster={() => openPicker(index)}
                         onReviewChange={(review, group) =>
                           handleReviewChange(index, review, group)
                         }
@@ -577,20 +538,8 @@ function Workbench({ initial }: { initial: Archive }) {
                         key={slot.slotId}
                         slot={slot}
                         rank={index + 1}
-                        onOpenSearch={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'search',
-                          })
-                        }
-                        onOpenManual={() =>
-                          setPickerState({
-                            open: true,
-                            slotIndex: index,
-                            initialTab: 'manual',
-                          })
-                        }
+                        onOpenSearch={() => openPicker(index)}
+                        onOpenManual={() => openPicker(index, 'manual')}
                       />
                     ),
                   )}
@@ -637,6 +586,14 @@ function Workbench({ initial }: { initial: Archive }) {
         )}
       </main>
 
+      {backupPlan && (
+        <BackupModal plan={backupPlan} themeClass={themeClass} onClose={() => setBackupPlan(undefined)}
+          onMerge={files => {
+            setBackupPlan(undefined);
+            void handleImportJson({ files, merge: true });
+          }} />
+      )}
+
       <ScoringSettingsModal
         open={settingsOpen}
         settings={snapshot.scoring}
@@ -653,17 +610,17 @@ function Workbench({ initial }: { initial: Archive }) {
         onClose={() => setAboutOpen(false)}
       />
 
-      <MoviePickerModal
-        open={pickerState.open}
-        rank={pickerState.slotIndex + 1}
-        initialTab={pickerState.initialTab}
-        existingMovie={pickerSlot?.movie ?? null}
-        theme={snapshot.theme}
-        mode={snapshot.activeMode}
-        onClose={() => setPickerState((prev) => ({ ...prev, open: false }))}
-        onSelectResult={handleSelectSearchResult}
-        onSubmitManual={handleSubmitManual}
-      />
+      {pickerState.open && (
+        <MoviePickerModal
+          rank={pickerState.slotIndex + 1}
+          initialTab={pickerState.initialTab}
+          existingMovie={pickerSlot?.movie ?? null}
+          theme={snapshot.theme}
+          mode={snapshot.activeMode}
+          onClose={() => setPickerState((prev) => ({ ...prev, open: false }))}
+          onSave={handleSaveMovie}
+        />
+      )}
 
       {toast && (
         <div

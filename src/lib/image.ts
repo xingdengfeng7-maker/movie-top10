@@ -1,3 +1,7 @@
+import { RateLimitError, requestSignal, tmdbFetch } from './tmdbRequests';
+
+const maxImageBytes = 20 * 1024 * 1024;
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -27,14 +31,31 @@ export function normalizePosterUrl(raw: string): string {
   }
 }
 
+async function decodePoster(src: string) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const { naturalWidth: w, naturalHeight: h } = img;
+  if (!w || !h || w * h > 32_000_000 || Math.max(w, h) > 8192) {
+    throw new Error('图片尺寸异常');
+  }
+  return img;
+}
+
+export async function checkEmbeddedPoster(src: string) {
+  if (src.length > Math.ceil(maxImageBytes * 4 / 3) + 64 ||
+    !/^data:image\/(?:png|jpe?g|webp|gif|avif|svg\+xml)(?:;charset=[\w-]+)?(?:;base64)?,/i.test(src)) {
+    throw new Error('内嵌图片过大或格式不支持');
+  }
+  await decodePoster(src);
+}
+
 export async function compressPoster(file: Blob): Promise<string> {
   if (!file.type.startsWith('image/') || !file.size) throw new Error('请选择有效图片');
-  if (file.size > 20 * 1024 * 1024) throw new Error('图片超过 20 MB，请先缩小图片');
+  if (file.size > maxImageBytes) throw new Error('图片超过 20 MB，请先缩小图片');
   const src = URL.createObjectURL(file);
-  const img = new Image();
   try {
-    img.src = src;
-    await img.decode();
+    const img = await decodePoster(src);
     const scale = Math.min(1, 1500 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -56,18 +77,50 @@ export async function compressPoster(file: Blob): Promise<string> {
   }
 }
 
+async function readImage(response: Response) {
+  const type = response.headers.get('content-type') ?? '';
+  if (!response.ok || !response.body || !type.startsWith('image/') ||
+    Number(response.headers.get('content-length')) > maxImageBytes) {
+    await response.body?.cancel();
+    throw new Error('海报响应无效');
+  }
+  const reader = response.body.getReader();
+  const chunks: BlobPart[] = [];
+  let length = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > maxImageBytes) {
+      await reader.cancel();
+      throw new Error('海报过大');
+    }
+    chunks.push(value);
+  }
+  return new Blob(chunks, { type });
+}
+
+export async function fetchThumbnail(path: string, signal: AbortSignal) {
+  const response = await tmdbFetch(path, {
+    referrerPolicy: 'no-referrer',
+    signal: requestSignal(signal, AbortSignal.timeout(10_000)),
+  });
+  return readImage(response);
+}
+
 export async function fetchPoster(src: string, signal?: AbortSignal) {
   const url = normalizePosterUrl(src);
   if (!url) throw new Error('请输入有效的海报图片地址');
   const timeout = AbortSignal.timeout(15000);
   try {
-    const response = await fetch(url, {
+    const load = url.startsWith('/tmdb-img/') ? tmdbFetch : fetch;
+    const response = await load(url, {
       credentials: 'omit', referrerPolicy: 'no-referrer',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: signal ? requestSignal(signal, timeout) : timeout,
     });
-    if (!response.ok) throw new Error();
-    return await compressPoster(await response.blob());
-  } catch {
+    return await compressPoster(await readImage(response));
+  } catch (error) {
+    if (error instanceof RateLimitError) throw error;
     throw new Error('海报下载或解码失败，请换一版海报或上传本地图片');
   }
 }
