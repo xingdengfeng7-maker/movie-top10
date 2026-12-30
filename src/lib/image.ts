@@ -1,4 +1,4 @@
-import { RateLimitError, tmdbFetch } from './tmdbRequests';
+import { RateLimitError, requestSignal, tmdbFetch } from './tmdbRequests';
 
 const maxImageBytes = 20 * 1024 * 1024;
 
@@ -103,7 +103,7 @@ async function readImage(response: Response) {
 export async function fetchThumbnail(path: string, signal: AbortSignal) {
   const response = await tmdbFetch(path, {
     referrerPolicy: 'no-referrer',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    signal: requestSignal(signal, AbortSignal.timeout(10_000)),
   });
   return readImage(response);
 }
@@ -116,7 +116,7 @@ export async function fetchPoster(src: string, signal?: AbortSignal) {
     const load = url.startsWith('/tmdb-img/') ? tmdbFetch : fetch;
     const response = await load(url, {
       credentials: 'omit', referrerPolicy: 'no-referrer',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: signal ? requestSignal(signal, timeout) : timeout,
     });
     return await compressPoster(await readImage(response));
   } catch (error) {

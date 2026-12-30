@@ -257,3 +257,51 @@ test('雷达留白可滚动，顶点触控可越界拖动，双指取消不遗�
   await script(page).tap();
   await expect(page.getByRole('spinbutton')).toBeVisible();
 });
+
+test('六轴低分、近顶点和满分点击只改变目标维度，轻点中心不改分', async ({ page }) => {
+  const svg = first(page).locator('svg.radar-svg');
+  await svg.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const scores = svg.locator('.radar-score-btn');
+  const expected = await scores.allTextContents();
+  expect(expected).toHaveLength(6);
+  for (const value of [8, 7, 10, 1, 0, 4]) {
+    for (let i = 0; i < 6; i++) {
+      const { x, y } = await svg.evaluate((el: SVGSVGElement, [axis, score]) => {
+        const angle = axis * Math.PI / 3 - Math.PI / 2;
+        const point = new DOMPoint(132 + 4.8 * score * Math.cos(angle), 103 + 4.8 * score * Math.sin(angle))
+          .matrixTransform(el.getScreenCTM()!);
+        return { x: Math.round(point.x), y: Math.round(point.y) };
+      }, [i, value]);
+      if ((value + i) % 2) await page.mouse.click(x, y);
+      else await page.touchscreen.tap(x, y);
+      if (value) expected[i] = value.toFixed(1);
+      await expect(scores).toHaveText(expected);
+    }
+  }
+});
+
+test('极低软键盘可视区可滚到片名、取消和插入按钮', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 390 });
+  await button(page, '手动录入').tap();
+  const input = page.getByLabel('中文片名 *');
+  await input.fill('低高度测试');
+  const submit = button(page, '插入第 3 名');
+  for (const height of [220, 200, 180, 160]) {
+    await input.focus();
+    await page.evaluate(h => {
+      const vv = window.visualViewport!;
+      Object.defineProperty(vv, 'height', { configurable: true, value: h });
+      Object.defineProperty(vv, 'offsetTop', { configurable: true, value: 24 });
+      vv.dispatchEvent(new Event('resize'));
+    }, height);
+    for (const control of [input, submit, button(page, '取消')]) {
+      await control.scrollIntoViewIfNeeded();
+      const rect = (await control.boundingBox())!;
+      expect(rect.y).toBeGreaterThanOrEqual(24);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(height + 24);
+      await control.tap({ trial: true });
+    }
+  }
+  await submit.tap();
+  await expect(page.locator('h3').last()).toHaveText('低高度测试');
+});

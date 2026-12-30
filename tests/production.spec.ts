@@ -81,10 +81,10 @@ test('生产包只发同源无密钥请求，海报分批加载后可选用末�
   await page.getByText('生产样片').click();
   const choices = page.getByRole('button', { name: /海报版本/ });
   const more = button(page, '加载更多海报');
-  await expect(choices).toHaveCount(10);
-  await more.click();
-  await expect(choices).toHaveCount(20);
-  await more.click();
+  for (const count of [1, 6, 11, 16]) {
+    await expect(choices).toHaveCount(count);
+    await more.click();
+  }
   await expect(choices).toHaveCount(21);
   await expect(more).toHaveCount(0);
   await choices.last().click();
@@ -120,10 +120,10 @@ test('生产包复用状态、检索、详情与同图缩略图，更多影片�
     await button(page, '检索电影').click();
     await page.getByRole('searchbox').fill('复用样片');
     const matches = page.getByRole('dialog').getByText(/^复用样片\d+$/);
-    await expect(matches).toHaveCount(6);
-    await button(page, '加载更多影片').click();
-    await expect(matches).toHaveCount(12);
-    await button(page, '加载更多影片').click();
+    for (const count of [4, 8, 12]) {
+      await expect(matches).toHaveCount(count);
+      await button(page, '加载更多影片').click();
+    }
     await expect(matches).toHaveCount(13);
     await expect(page.getByRole('dialog').locator('img[src^="blob:"]').first()).toBeVisible();
     await matches.first().click();
@@ -249,4 +249,105 @@ test('生产包关于弹窗展示 TMDB 合规声明，评分设置隐藏个人 K
   const root = page.locator('#export-board-root');
   await expect(root.locator('button, input, textarea, .radar-handle')).toHaveCount(0);
   await expect(button(page, '下载 2× PNG')).toBeEnabled();
+});
+
+test('快速录入十部不同电影，默认海报路径不超过 81 次请求、缩略图并发不超过两张', async ({ page }) => {
+  test.setTimeout(60000);
+  const image = await page.evaluate(() => document.createElement('canvas').toDataURL());
+  let count = 0, active = 0, peak = 0, full = 0;
+  const film = (id: number) => ({ id, title: '连续录入' + id, release_date: '2026-01-01', poster_path: '/result-' + id + '.jpg' });
+  await page.route('**/tmdb-*/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (++count > 90) return route.fulfill({ status: 429 });
+    if (path.endsWith('/status')) return route.fulfill({ json: { configured: true } });
+    if (path.endsWith('/search/movie')) {
+      const base = Number(url.searchParams.get('query')) * 10;
+      return route.fulfill({ json: { results: Array.from({ length: 6 }, (_, i) => film(base + i)) } });
+    }
+    if (path.startsWith('/tmdb-img/')) {
+      if (path.includes('/w185/')) {
+        peak = Math.max(peak, ++active);
+        await new Promise(resolve => setTimeout(resolve, 25));
+        active--;
+      } else full++;
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64') });
+    }
+    const id = Number(path.split('/').at(-1));
+    return route.fulfill({ json: {
+      ...film(id), genres: [{ name: '剧情' }], credits: { crew: [{ name: '导演', job: 'Director' }] },
+      images: { posters: Array.from({ length: 10 }, (_, i) => ({
+        file_path: '/' + id + '-' + i + '.jpg', width: 600, height: 900,
+      })) },
+    } });
+  });
+  page.once('dialog', d => d.accept());
+  await button(page, '清空本榜').click();
+  for (let i = 1; i <= 10; i++) {
+    await button(page, '检索电影').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill(String(i));
+    await expect(dialog.locator('img[src^="blob:"]')).toHaveCount(4);
+    await dialog.getByText(film(i * 10).title, { exact: true }).click();
+    await expect(page.getByAltText('选中海报')).toHaveAttribute('src', /^blob:/);
+    await button(page, '确认选用').click();
+    await expect(page.locator('h3').last()).toHaveText(film(i * 10).title);
+  }
+  expect(full).toBe(10);
+  expect(peak).toBeLessThanOrEqual(2);
+  expect(count).toBe(81);
+});
+
+test('搜索缩略图 429 即时提示，不需打开详情', async ({ page }) => {
+  await page.route('**/tmdb-api/status', r => r.fulfill({ json: { configured: true } }));
+  await page.route('**/tmdb-api/search/movie**', r => r.fulfill({ json: {
+    results: [{ id: 80, title: '缩略图限流', poster_path: '/busy.jpg' }],
+  } }));
+  await page.route('**/tmdb-img/**', r => r.fulfill({ status: 429, headers: { 'Retry-After': '20' } }));
+  await button(page, '检索电影').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill('限流');
+  await expect(dialog.getByRole('status')).toContainText('请求过于频繁');
+  await expect(dialog.getByText('缩略图限流')).toBeVisible();
+  await dialog.getByRole('button', { name: /手动录入/ }).click();
+  await expect(page.getByLabel('中文片名 *')).toBeVisible();
+});
+
+test('选第二版后手动补导演，保存时只取所选高清海报并保留片库标识', async ({ page }) => {
+  await page.evaluate(() => { Object.defineProperty(AbortSignal, 'any', { value: undefined }); });
+  const full: string[] = [];
+  const image = await page.evaluate(() => document.createElement('canvas').toDataURL());
+  const film = { id: 90, title: '补充资料', release_date: '2026-01-01' };
+  await page.route('**/tmdb-*/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/status')) return route.fulfill({ json: { configured: true } });
+    if (path.endsWith('/search/movie')) return route.fulfill({ json: { results: [film] } });
+    if (path.startsWith('/tmdb-img/')) {
+      if (path.includes('/w780/')) full.push(path);
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64') });
+    }
+    return route.fulfill({ json: {
+      ...film, genres: [{ name: '剧情' }], credits: { crew: [{ name: '导演', job: 'Director' }] },
+      images: { posters: ['a', 'b'].map(id => ({ file_path: '/' + id + '.jpg', width: 600, height: 900 })) },
+    } });
+  });
+  await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('补充');
+  await page.getByText('补充资料').click();
+  await button(page, '海报版本 2').click();
+  await button(page, '手动补充 / 上传海报').click();
+  await expect(page.getByAltText('海报预览')).toHaveAttribute('src', /^blob:/);
+  await page.getByPlaceholder('导演姓名').fill('新导演');
+  expect(full).toEqual([]);
+  await button(page, '插入第 3 名').click();
+  await expect(page.getByText('2026 / 新导演 / 剧情')).toBeVisible();
+  expect(full).toEqual(['/tmdb-img/w780/b.jpg']);
+  await expect(page.getByText('已保存', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByAltText('补充资料 海报')).toHaveAttribute('src', /^data:image\/(webp|jpeg)/);
+  const download = page.waitForEvent('download');
+  await button(page, '备份 JSON').click();
+  const { readFile } = await import('node:fs/promises');
+  const data = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(data.boards[2026].best[2].movie).toMatchObject({ source: 'tmdb', externalId: '90' });
 });

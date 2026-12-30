@@ -53,7 +53,7 @@ const schema = z.strictObject({
     .refine(boards => Object.entries(boards).every(([key, b]) => Number(key) === b.year), '榜单年份与索引不符'),
 }).refine(data => !!data.boards[data.activeYear], '找不到当前年度榜单');
 
-function validate(value: unknown): AppStateSnapshot {
+export function validate(value: unknown): AppStateSnapshot {
   const result = schema.safeParse(value);
   if (!result.success) {
     const issue = result.error.issues[0];
@@ -94,7 +94,7 @@ export async function loadSnapshot(): Promise<Archive> {
   if (stored === undefined) {
     // 同时启动的标签页只初始化一次。保留旧原文，迁移或写入失败也不覆盖。
     const raw = localStorage.getItem(STORAGE_KEY);
-    const snapshot = raw === null ? createInitialSnapshot() : parseSnapshotJson(raw);
+    const snapshot = raw === null ? validate(createInitialSnapshot()) : parseSnapshotJson(raw);
     await update<Archive>(STORAGE_KEY, current => {
       stored = current === undefined ? { revision: 1, snapshot } : current;
       return stored;
@@ -122,18 +122,21 @@ function commit(prepare: (current: Archive | undefined, db: IDBObjectStore) => A
 }
 
 export function saveSnapshot(snapshot: AppStateSnapshot, revision: number, mode: 'edit' | 'import') {
+  // 和加载、导出使用同一套校验。保留编辑快照的引用，供保存队列判断是否还有新更改。
+  const checked = validate(snapshot);
   return commit((current, db) => {
     if (current?.revision !== revision || !Number.isSafeInteger(revision + 1)) throw new ConflictError();
-    const next = { revision: revision + 1, snapshot };
-    if (mode === 'import') db.put(current, previousKey);
+    const next = { revision: revision + 1, snapshot: checked };
+    if (mode === 'import') db.put(readArchive(current), previousKey);
     return next;
-  });
+  }).then(saved => ({ revision: saved.revision, snapshot }));
 }
 
 // 自动副本是可选的，不能因空间不足阻止主档保存，也不能让旧页面覆盖较新的副本。
-export function saveCheckpoint(archive: Archive) {
+export async function saveCheckpoint(archive: Archive) {
+  const checked = readArchive(archive);
   return update<Archive>(checkpointKey, previous =>
-    previous && previous.revision > archive.revision ? previous : archive, store);
+    previous && previous.revision > archive.revision ? previous : checked, store);
 }
 
 export async function loadCopy(kind: 'previous' | 'checkpoint') {
@@ -149,7 +152,8 @@ export async function downloadOriginal() {
   downloadBlob(new Blob([raw], { type: 'application/json' }), 'movie-top10-original.json');
 }
 
-export function recoverSnapshot(snapshot: AppStateSnapshot) {
+export function recoverSnapshot(input: AppStateSnapshot) {
+  const snapshot = validate(input);
   return commit((current, db) => {
     // 恢复页面可能已过期，绝不能覆盖另一个标签页修好的档案。
     if (current !== undefined) {
@@ -166,10 +170,4 @@ export function recoverSnapshot(snapshot: AppStateSnapshot) {
     // 仅旧版 localStorage 有记录时始终保留原文。
     return { revision: Date.now(), snapshot };
   });
-}
-
-export function downloadSnapshotJson(snapshot: AppStateSnapshot) {
-  const blob = new Blob([JSON.stringify(validate(snapshot), null, 2)], { type: 'application/json' });
-  downloadBlob(blob, `movie-top10-backup-${snapshot.activeYear}.json`);
-  return blob.size;
 }

@@ -20,6 +20,7 @@ export function Modal({ titleId, themeClass, onClose, children }: Props) {
         width: width + 'px', height: height + 'px', left: left + 'px', top: top + 'px',
       });
       dialog.toggleAttribute('data-compact', height < 420);
+      dialog.toggleAttribute('data-short', height < 240);
       const active = document.activeElement;
       if (active instanceof HTMLInputElement && active.closest('dialog') === dialog) {
         active.scrollIntoView({ block: 'nearest' });

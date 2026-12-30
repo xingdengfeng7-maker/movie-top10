@@ -75,6 +75,8 @@ interface Drag {
   pointerId: number;
   index: number;
   coincident: number[];
+  start: { x: number; y: number };
+  moved: boolean;
 }
 
 interface TooltipState {
@@ -130,6 +132,16 @@ export function RadarScoreCard({
     [scoreStep],
   );
 
+  // 轴线和透明顶点热区都按点到六条射线的投影判定，避免由 SVG 绘制顺序抢占。
+  const tapAxis = (point: { x: number; y: number }) => {
+    const dx = point.x - RADAR.cx;
+    const dy = point.y - RADAR.cy;
+    if (Math.hypot(dx, dy) < 2) return; // 中心没有方向，零分仍可拖入或精修。
+    const projections = ANGLES.map(angle => dx * Math.cos(angle) + dy * Math.sin(angle));
+    const index = projections.indexOf(Math.max(...projections));
+    onScoreChange?.(dimensions[index].key, svgPointToScore(point, index));
+  };
+
   // 只接受发起拖动的主指针，捕获后越出 SVG 也可继续拖动。
   const startDrag = (e: React.PointerEvent<SVGCircleElement>, index: number) => {
     if (drag.current || !e.isPrimary || e.button !== 0) return;
@@ -153,7 +165,7 @@ export function RadarScoreCard({
         index = i;
       }
     });
-    drag.current = { pointerId: e.pointerId, index, coincident: zeros.includes(index) ? zeros : [] };
+    drag.current = { pointerId: e.pointerId, index, start: point, moved: false, coincident: zeros.includes(index) ? zeros : [] };
     setDraggingIdx(index);
   };
 
@@ -161,6 +173,8 @@ export function RadarScoreCard({
     const active = drag.current;
     if (!active || active.pointerId !== e.pointerId || !onScoreChange) return;
     const point = clientToSvgPoint(e.clientX, e.clientY);
+    if (!active.moved && Math.hypot(point.x - active.start.x, point.y - active.start.y) < 3) return;
+    active.moved = true;
     if (active.coincident.length > 1) {
       // 多个 0 分顶点重合时，沿第一次向外拖动的方向锁定维度。
       const dx = point.x - RADAR.cx;
@@ -418,11 +432,7 @@ export function RadarScoreCard({
                   className="radar-axis-hit"
                   onClick={(e) => {
                     if (drag.current) return;
-                    const next = svgPointToScore(
-                      clientToSvgPoint(e.clientX, e.clientY),
-                      i,
-                    );
-                    onScoreChange(dim.key, next);
+                    tapAxis(clientToSvgPoint(e.clientX, e.clientY));
                   }}
                 />
               );
@@ -463,7 +473,12 @@ export function RadarScoreCard({
                     data-testid={`radar-handle-${movieId}-${dim.key}`}
                     onPointerDown={e => startDrag(e, i)}
                     onPointerMove={moveDrag}
-                    onPointerUp={e => finishDrag(e.pointerId)}
+                    onPointerUp={e => {
+                      const active = drag.current;
+                      if (!active || active.pointerId !== e.pointerId) return;
+                      if (!active.moved) tapAxis(active.start);
+                      finishDrag(e.pointerId);
+                    }}
                     onPointerCancel={e => finishDrag(e.pointerId)}
                     onLostPointerCapture={e => finishDrag(e.pointerId)}
                   />

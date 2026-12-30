@@ -185,6 +185,7 @@ export function ExportBoardView({
           ) : (
             filledEntries.map(({ slot, rank }) => {
               const movie = slot.movie!;
+              const longReview = movie.review.length > 500 || movie.review.split('\n').length > 28;
               const rankLabel = String(rank).padStart(2, '0');
               const metaParts = [movie.year, movie.director, movie.genre].filter(
                 Boolean,
@@ -193,7 +194,7 @@ export function ExportBoardView({
               return (
                 <article
                   key={slot.slotId}
-                  className="rounded-md p-4 sm:p-5"
+                  className={`rounded-md p-4 sm:p-5 ${longReview ? 'long-review' : ''}`}
                   style={{
                     backgroundColor: 'var(--cv-surface)',
                     border: '1px solid var(--cv-border)',

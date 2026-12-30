@@ -72,7 +72,8 @@ src/
 │   ├── useArchive.ts             # 保存队列与状态、按年度和榜单隔离的撤销与重做
 │   ├── tmdb.ts                   # 本地 Key、双语搜索、详情补全与官方海报筛选
 │   ├── image.ts                  # 海报地址校验、限长边压缩与文件下载
-│   ├── importArchive.ts          # 导入前检查与海报处理
+│   ├── backup.ts                 # 年度备份、容量预检、分卷与重组
+│   ├── importArchive.ts          # 导入前检查、年度合并与海报处理
 │   ├── viewport.ts               # 可视区域与软键盘变化
 │   ├── tmdbRequests.ts           # 同源请求与 429 冷却
 │   └── export.ts                 # 1× / 2× 导出、尺寸与空白检测、取消及超时
@@ -87,6 +88,7 @@ src/
 │   ├── MovieSearch.tsx           # 防抖检索、示范目录降级、预览、分批海报选择与 TMDB 来源标识
 │   ├── PosterThumbnail.tsx       # 可见时加载，复用同一张缩略图
 │   ├── Modal.tsx                 # 弹窗焦点管理与可视区域适配
+│   ├── BackupModal.tsx           # 分年下载和合并恢复
 │   ├── ArchiveRecovery.tsx       # 本地档案恢复入口
 │   ├── AboutModal.tsx            # 关于与数据来源弹窗（TMDB 官方署名与隐私提醒）
 │   ├── TmdbLogo.tsx              # TMDB 官方 SVG 标志封装（统一品牌深蓝底板保证对比度）

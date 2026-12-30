@@ -76,7 +76,10 @@ async function render(root: HTMLElement, scale: PngScale, signal: AbortSignal) {
 export async function exportPng(root: HTMLElement, filename: string, scale: PngScale, cancel: AbortSignal) {
   const deadline = new AbortController();
   const timer = window.setTimeout(() => deadline.abort(new Error('生成长图超时')), 45_000);
-  const signal = AbortSignal.any([cancel, deadline.signal]);
+  const abort = () => deadline.abort(cancel.reason);
+  if (cancel.aborted) abort();
+  else cancel.addEventListener('abort', abort, { once: true });
+  const signal = deadline.signal;
   let stop: () => void;
   const interrupted = new Promise<never>((_, reject) => {
     stop = () => reject(signal.reason);
@@ -90,6 +93,7 @@ export async function exportPng(root: HTMLElement, filename: string, scale: PngS
     downloadBlob(blob, filename);
   } finally {
     clearTimeout(timer);
+    cancel.removeEventListener('abort', abort);
     signal.removeEventListener('abort', stop!);
   }
 }

@@ -44,10 +44,10 @@ export function ArchiveRecovery({ error, onRecovered }: Props) {
         <button className={button} onClick={() => location.reload()}>重新加载</button>
         <button className={button} onClick={() => run('download')}>下载原始数据</button>
         <button className={button} onClick={() => input.current?.click()}>导入 JSON 备份</button>
-        <input ref={input} type="file" accept="application/json" hidden onChange={e => {
-          const file = e.target.files?.[0];
+        <input ref={input} type="file" multiple accept="application/json" hidden onChange={e => {
+          const files = Array.from(e.target.files ?? []);
           e.target.value = '';
-          if (file) void run(file);
+          if (files.length) void run({ files });
         }} />
         <button className={button} onClick={() => run('checkpoint')}>恢复自动副本</button>
         <button className={button} onClick={() => run('previous')}>恢复导入前副本</button>

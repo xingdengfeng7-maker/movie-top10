@@ -19,6 +19,8 @@ import {
 import { AboutModal } from '@/components/AboutModal';
 import { ArchiveRecovery } from '@/components/ArchiveRecovery';
 import { prepareImport, type ImportSource } from '@/lib/importArchive';
+import { downloadBackup, planBackup } from '@/lib/backup';
+import { BackupModal } from '@/components/BackupModal';
 import { BoardHeader } from '@/components/BoardHeader';
 import { EmptyRankSlot } from '@/components/EmptyRankSlot';
 import { ExportBoardView } from '@/components/ExportBoardView';
@@ -42,7 +44,6 @@ import {
   getDisplayDecimals,
 } from '@/lib/scoring';
 import {
-  downloadSnapshotJson,
   loadSnapshot,
   MAX_BACKUP_BYTES,
   type Archive,
@@ -95,6 +96,7 @@ export function App() {
 function Workbench({ initial }: { initial: Archive }) {
   const { snapshot, setSnapshot, updateActiveSlots, restore, restoring, travel, canUndo, canRedo, status, retry } = useArchive(initial);
   const [viewMode, setViewMode] = useState<ViewMode>('edit');
+  const [backupPlan, setBackupPlan] = useState<ReturnType<typeof planBackup>>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [pickerState, setPickerState] = useState<{
@@ -120,7 +122,7 @@ function Workbench({ initial }: { initial: Archive }) {
   }, []);
 
   useEffect(() => {
-    if (settingsOpen || aboutOpen || pickerState.open || viewMode !== 'edit') return;
+    if (backupPlan || settingsOpen || aboutOpen || pickerState.open || viewMode !== 'edit') return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof HTMLElement &&
@@ -132,7 +134,7 @@ function Workbench({ initial }: { initial: Archive }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pickerState.open, settingsOpen, aboutOpen, travel, viewMode]);
+  }, [backupPlan, pickerState.open, settingsOpen, aboutOpen, travel, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -305,10 +307,15 @@ function Workbench({ initial }: { initial: Archive }) {
     }
   };
 
-  const backup = () => {
+  const backup = (annual = false) => {
     try {
-      const size = downloadSnapshotJson(snapshot);
-      showToast(size > MAX_BACKUP_BYTES ? '已下载，备份超过 128 MB，需拆分后导入' : '已导出 JSON 备份');
+      const plan = planBackup(snapshot);
+      if (annual || !plan.full || plan.size >= MAX_BACKUP_BYTES * 0.75) {
+        setBackupPlan(plan);
+        return;
+      }
+      downloadBackup(plan.full);
+      showToast('已导出 JSON 备份');
     } catch (error) {
       showToast(`备份失败 · ${error instanceof Error ? error.message : '无法下载文件'}`);
     }
@@ -379,7 +386,7 @@ function Workbench({ initial }: { initial: Archive }) {
               <button
                 type="button"
                 className="cv-focus cv-btn-secondary px-2.5 py-1 rounded cursor-pointer"
-                onClick={backup}
+                onClick={() => backup()}
               >
                 下载本页副本
               </button>
@@ -426,7 +433,8 @@ function Workbench({ initial }: { initial: Archive }) {
               filledCount={filledCount}
               averageScore={avgScore}
               onSortByScore={handleSortByScore}
-              onExportJson={backup}
+              onExportJson={() => backup()}
+              onAnnualBackup={() => backup(true)}
               onRestorePrevious={() => handleImportJson('previous')}
               editorTools={
                 <div className="flex items-center gap-2">
@@ -487,7 +495,7 @@ function Workbench({ initial }: { initial: Archive }) {
                   </div>
                 </div>
               }
-              onImportJson={handleImportJson}
+              onImportJson={file => handleImportJson({ files: [file] })}
               onClearBoard={handleClearBoard}
               onOpenSettings={() => setSettingsOpen(true)}
               onSwitchExport={() => setViewMode('export')}
@@ -577,6 +585,14 @@ function Workbench({ initial }: { initial: Archive }) {
           </div>
         )}
       </main>
+
+      {backupPlan && (
+        <BackupModal plan={backupPlan} themeClass={themeClass} onClose={() => setBackupPlan(undefined)}
+          onMerge={files => {
+            setBackupPlan(undefined);
+            void handleImportJson({ files, merge: true });
+          }} />
+      )}
 
       <ScoringSettingsModal
         open={settingsOpen}

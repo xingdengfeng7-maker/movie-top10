@@ -50,6 +50,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
         server.middlewares.use(middleware(key, false));
       },
     }],
+    // 快照校验同时用于启动、保存和导入，独立打包可在更新工作台时复用缓存。
+    build: { rollupOptions: { output: { manualChunks: { validation: ['zod'] } } } },
     envPrefix: 'VITE_PUBLIC_',
     define: { __TMDB_CONFIGURED__: dev && Boolean(key) },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

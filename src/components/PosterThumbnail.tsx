@@ -12,6 +12,22 @@ interface Pending {
 const pending = new Map<string, Pending>();
 const recent = new Map<string, Blob>();
 
+// 共用两个下载名额。排队期间离开的图片不再发出请求。
+const queue: (() => void)[] = [];
+let running = 0;
+async function loadThumbnail(path: string, signal: AbortSignal) {
+  if (running >= 2) await new Promise<void>(resolve => queue.push(resolve));
+  else running++;
+  try {
+    signal.throwIfAborted();
+    return await fetchThumbnail(path, signal);
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 // 预览与缩略图列表常同时展示同一张图。最后一个使用者离开才中止下载。
 function acquire(path: string) {
   const cached = recent.get(path);
@@ -19,7 +35,7 @@ function acquire(path: string) {
   let entry = pending.get(path);
   if (!entry) {
     const controller = new AbortController();
-    const result = fetchThumbnail(path, controller.signal).then(blob => {
+    const result = loadThumbnail(path, controller.signal).then(blob => {
       if (!controller.signal.aborted && blob.size <= 256 * 1024) {
         if (recent.size >= 24) recent.delete(recent.keys().next().value!);
         recent.set(path, blob);
@@ -49,10 +65,11 @@ interface Props {
   alt: string;
   title: string;
   className: string;
+  onRateLimit?: (message: string) => void;
   onFailure?: (message: string) => void;
 }
 
-export function PosterThumbnail({ src, alt, title, className, onFailure }: Props) {
+export function PosterThumbnail({ src, alt, title, className, onFailure, onRateLimit }: Props) {
   const ref = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState<{ path: string; url: string }>();
   const remote = src.startsWith('/tmdb-img/w185/');
@@ -72,7 +89,8 @@ export function PosterThumbnail({ src, alt, title, className, onFailure }: Props
       }).catch(error => {
         if (disposed) return;
         setLoaded({ path: src, url: buildFallbackPoster(title) });
-        onFailure?.(error instanceof RateLimitError ? error.message : '海报预览失败，请换一版或上传本地图片');
+        if (error instanceof RateLimitError) (onRateLimit ?? onFailure)?.(error.message);
+        else onFailure?.('海报预览失败，请换一版或上传本地图片');
       });
     });
     observer.observe(ref.current!);
@@ -82,7 +100,7 @@ export function PosterThumbnail({ src, alt, title, className, onFailure }: Props
       request?.release();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [src, title, remote, onFailure]);
+  }, [src, title, remote, onFailure, onRateLimit]);
 
   return (
     <img

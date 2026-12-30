@@ -268,6 +268,20 @@ html:has(.modal-backdrop[open]) {
   display: none;
 }
 
+/* 横屏键盘挤占高度时改用单一滚动区，避免零高度内容区或被裁掉的底栏。 */
+.modal-backdrop[data-short] > .modal-panel {
+  display: block;
+  overflow-y: auto;
+}
+
+.modal-backdrop[data-short] > .modal-panel > :is(form, section) {
+  display: block;
+}
+
+.modal-backdrop[data-short] .overflow-y-auto {
+  overscroll-behavior-y: auto;
+}
+
 @media (pointer: coarse), (max-width: 640px) {
   .modal-panel input, .cv-textarea, .score-popover input {
     font-size: 16px;
@@ -298,7 +312,7 @@ html:has(.modal-backdrop[open]) {
   grid-template-columns: minmax(0, 1fr) 264px;
 }
 
-@media (max-width: 820px) {
+@media screen and (max-width: 820px) {
   .layout-a-grid {
     grid-template-columns: 1fr;
   }
@@ -382,7 +396,60 @@ html:has(.modal-backdrop[open]) {
   }
 }
 
+@page {
+  margin: 12mm;
+}
+
 @media print {
+  .app-root:has(#export-board-root) {
+    min-height: 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .app-root main:has(#export-board-root), #export-board-root > .space-y-4 {
+    max-width: none;
+    padding: 0;
+  }
+
+  #export-board-root {
+    overflow: visible;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #export-board-root article {
+    padding: 12px;
+    break-inside: avoid;
+  }
+
+  #export-board-root article.long-review {
+    break-inside: auto;
+  }
+
+  #export-board-root .layout-a-grid {
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  #export-board-root .dual-col-body {
+    grid-template-columns: minmax(0, 1fr) 232px;
+    gap: 10px;
+    align-items: start;
+  }
+
+  #export-board-root .dual-col-body p {
+    font-size: 10.5pt;
+    line-height: 1.65;
+    orphans: 2;
+    widows: 2;
+  }
+
+  #export-board-root :is(.layout-a-left, .radar-panel, footer) {
+    break-inside: avoid;
+  }
+
   .no-print {
     display: none !important;
   }

@@ -1,15 +1,10 @@
 import { buildFallbackPoster } from './demo-posters';
 import { checkEmbeddedPoster, fetchPoster } from './image';
-import { loadCopy, MAX_BACKUP_BYTES, parseSnapshotJson } from './storage';
+import { readBackupFiles } from './backup';
+import { loadCopy, MAX_BACKUP_BYTES } from './storage';
 import type { AppStateSnapshot, MovieEntry } from '@/types/movie';
 
-export type ImportSource = File | 'previous' | 'checkpoint';
-
-async function readSource(source: ImportSource) {
-  if (typeof source === 'string') return loadCopy(source);
-  if (source.size > MAX_BACKUP_BYTES) throw new Error('备份超过 128 MB，请先拆分年度档案');
-  return parseSnapshotJson(await source.text());
-}
+export type ImportSource = { files: File[]; merge?: boolean } | 'previous' | 'checkpoint';
 
 function summary(snapshot: AppStateSnapshot) {
   const years = Object.keys(snapshot.boards);
@@ -66,9 +61,15 @@ async function checkPosters(snapshot: AppStateSnapshot, remaining: number) {
 }
 
 export async function prepareImport(source: ImportSource, current?: AppStateSnapshot) {
-  const next = await readSource(source);
-  const remaining = MAX_BACKUP_BYTES - (typeof source === 'string' ? 0 : source.size);
+  const next = typeof source === 'string' ? await loadCopy(source) : await readBackupFiles(source.files);
+  const remaining = MAX_BACKUP_BYTES - (typeof source === 'string' ? 0 : source.files.reduce((sum, f) => sum + f.size, 0));
   if (!await checkPosters(next, remaining)) return null;
+  if (current && typeof source !== 'string' && source.merge) {
+    const conflicts = Object.keys(next.boards).filter(year => current.boards[Number(year)]);
+    const warning = conflicts.length ? '将覆盖以下年度的十佳和十烂：' + conflicts.join('、') + '。' : '没有重复年度。';
+    if (!window.confirm(`即将合并：${summary(next)}。\n${warning}\n保留其他年度和当前设置，清空撤销历史，更新导入前副本。确认合并吗？`)) return null;
+    return { ...current, boards: { ...current.boards, ...next.boards } };
+  }
   const warning = current
     ? `当前档案：${summary(current)}。\n将替换全部年度、双榜及设置，清空撤销历史。会保留一份导入前副本，替换上次的副本。`
     : '将替换当前无法加载的档案，并保留原始数据。';

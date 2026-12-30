@@ -7,6 +7,22 @@ export class RateLimitError extends Error {
   }
 }
 
+// 旧版浏览器支持单独的超时信号，但没有 AbortSignal.any。
+export function requestSignal(signal: AbortSignal, timeout: AbortSignal) {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([signal, timeout]);
+  if (signal.aborted) return signal;
+  if (timeout.aborted) return timeout;
+  const controller = new AbortController();
+  const forward = (event: Event) => {
+    signal.removeEventListener('abort', forward);
+    timeout.removeEventListener('abort', forward);
+    controller.abort((event.target as AbortSignal).reason);
+  };
+  signal.addEventListener('abort', forward);
+  timeout.addEventListener('abort', forward);
+  return controller.signal;
+}
+
 export async function tmdbFetch(path: string, init: RequestInit) {
   if (!path.startsWith('/tmdb-api/') && !path.startsWith('/tmdb-img/')) throw new Error('无效的站内路径');
   if (Date.now() < resumeAt) throw new RateLimitError();

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Upload, X } from 'lucide-react';
 import { buildFallbackPoster } from '@/lib/demo-posters';
 import { compressPoster, fetchPoster } from '@/lib/image';
+import { PosterThumbnail } from './PosterThumbnail';
 import { MovieSearch } from './MovieSearch';
 import type { ListMode, MovieChange, MovieDetails, MovieEntry, ThemeMode } from '@/types/movie';
 
@@ -140,7 +141,9 @@ export function MoviePickerModal({
     });
   };
 
-  const previewSrc = posterUrl.startsWith('data:') ? posterUrl : buildFallbackPoster(title.trim() || 'FILM');
+  const official = /^\/tmdb-img\/w780\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(posterUrl);
+  const previewSrc = official ? posterUrl.replace('/w780/', '/w185/')
+    : posterUrl.startsWith('data:') ? posterUrl : buildFallbackPoster(title.trim() || 'FILM');
 
   return (
     <Modal titleId="movie-picker-title" themeClass={themeClass} onClose={onClose}>
@@ -235,7 +238,7 @@ export function MoviePickerModal({
               setYear(item.year);
               setDirector(item.director);
               setGenre(item.genre);
-              setPosterUrl('');
+              setPosterUrl(item.posterUrl?.startsWith('/tmdb-img/w780/') ? item.posterUrl : '');
               setError('');
               setTab('manual');
             }}
@@ -247,7 +250,9 @@ export function MoviePickerModal({
                 {/* 海报预览与上传 */}
                 <div className="w-[128px] shrink-0 space-y-2 mx-auto sm:mx-0">
                   <div className="poster-frame">
-                    <img
+                    <PosterThumbnail
+                      title={title}
+                      onFailure={setError}
                       src={previewSrc}
                       alt="海报预览"
                       className="w-full h-full object-cover block"
@@ -262,6 +267,12 @@ export function MoviePickerModal({
                     <Upload className="w-3.5 h-3.5" />
                     上传 / Ctrl+V
                   </button>
+                  {posterUrl && (
+                    <button type="button" className="cv-focus cv-btn-secondary w-full rounded py-1 text-xs"
+                      onClick={() => { setPosterUrl(''); setError(''); }}>
+                      移除海报
+                    </button>
+                  )}
                   <p
                     className="text-[11px] leading-snug text-center"
                     style={{ color: 'var(--cv-faint)' }}

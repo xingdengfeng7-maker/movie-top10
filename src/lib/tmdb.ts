@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { buildFallbackPoster } from './demo-posters';
-import { RateLimitError, tmdbFetch } from './tmdbRequests';
+import { RateLimitError, requestSignal, tmdbFetch } from './tmdbRequests';
 import type { MovieSearchResult, PosterOption } from '@/types/search';
 
 const LOCAL_KEY = 'movie-top10-tmdb-key';
@@ -15,7 +15,7 @@ export async function serverAvailable(signal: AbortSignal): Promise<boolean> {
   try {
     const response = await tmdbFetch('/tmdb-api/status', {
       cache: 'no-store',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      signal: requestSignal(signal, AbortSignal.timeout(5000)),
     });
     if (!response.ok) throw new Error();
     const { configured } = await response.json();
@@ -59,7 +59,7 @@ async function request<T>(path: string, params: Record<string, string>, schema: 
   if (cached && cached.expires > Date.now()) return schema.parse(cached.data);
   recent.delete(url);
   const response = await tmdbFetch(url, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    signal: requestSignal(signal, AbortSignal.timeout(10000)),
     headers: !allowPersonalKey || hasServerKey ? {} : { 'X-TMDB-Key': readPersonalKey() },
   });
   if (response.status === 401 || response.status === 403) throw new ApiError('TMDB 授权失败，请检查服务配置');
@@ -96,7 +96,7 @@ async function localized<T>(load: (language: string) => Promise<T>, incomplete: 
   }
 }
 
-const text = z.string().nullish();
+const text = z.string().trim().nullish();
 const film = z.object({
   id: z.int().positive(), title: text, original_title: text, release_date: text, poster_path: text,
 });
@@ -122,7 +122,7 @@ export async function searchMovies(query: string, signal: AbortSignal): Promise<
   const list = zh.results.length ? zh.results : en?.results ?? [];
   return list.map(item => {
     const fallback = en?.results.find(other => other.id === item.id);
-    const title = item.title || fallback?.title || item.original_title || '未命名电影';
+    const title = item.title || fallback?.title || item.original_title || fallback?.original_title || '未命名电影';
     return {
       source: 'tmdb', externalId: String(item.id), title,
       originalTitle: item.original_title || fallback?.original_title || '',
@@ -162,12 +162,13 @@ export async function movieDetails(item: MovieSearchResult, signal: AbortSignal)
   }
   const choices = [...posters.values()].sort((a, b) => Number(b.language === 'zh') - Number(a.language === 'zh'));
   const genre = zh?.genres?.length ? zh.genres : en?.genres;
+  const originalTitle = zh.original_title || en?.original_title || item.originalTitle.trim();
+  const title = zh.title || en?.title || originalTitle || item.title.trim() || '未命名电影';
   return {
-    ...item, title: zh?.title || en?.title || item.title,
-    originalTitle: zh?.original_title || en?.original_title || item.originalTitle,
+    ...item, title, originalTitle,
     year: (zh?.release_date || en?.release_date || item.year).slice(0, 4),
     director: directors(zh) || directors(en) || '',
     genre: genre?.map(g => g.name).join(' / ') ?? '',
-    posters: choices, posterUrl: choices[0]?.fullUrl || buildFallbackPoster(item.title),
+    posters: choices, posterUrl: choices[0]?.fullUrl || buildFallbackPoster(title),
   };
 }

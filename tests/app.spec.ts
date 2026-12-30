@@ -996,3 +996,170 @@ test('空名次占位区默认打开检索电影，无结果可带片名一键�
   await expect(dialog.getByRole('button', { name: '手动录入 / 本地上传海报', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByLabel('中文片名 *')).toHaveValue('未收录测试冷门片');
 });
+
+test('空白片名按英译、原名或占位回退，保存、备份、刷新与副本均可用', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('movie-top10-tmdb-key', 'test-only'));
+  await page.route('**/tmdb-api/**', route => {
+    const url = new URL(route.request().url());
+    const english = url.searchParams.get('language') === 'en-US';
+    const results = [
+      { id: 11, title: english ? '  English  ' : '   ', original_title: '  原片  ' },
+      { id: 12, title: ' ', original_title: '  原名回退 ' },
+      { id: 13, title: '　', original_title: ' ' },
+    ];
+    return route.fulfill({ json: url.pathname.endsWith('search/movie') ? { results } : results[0] });
+  });
+  await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('翻译');
+  const dialog = page.getByRole('dialog');
+  for (const name of ['原名回退', '未命名电影']) await expect(dialog.getByText(name, { exact: true }).first()).toBeVisible();
+  await dialog.getByText('English', { exact: true }).click();
+  await button(page, '确认选用').click();
+  await saved(page);
+  const data = JSON.parse(await backup(page));
+  expect(data.boards[2026].best[2].movie).toMatchObject({ title: 'English', originalTitle: '原片' });
+  await page.reload();
+  await expect(page.locator('h3').last()).toHaveText('English');
+  await seedArchive(page, { revision: 'invalid' });
+  page.once('dialog', d => d.accept());
+  await button(page, '恢复自动副本').click();
+  await saved(page);
+  await expect(page.locator('h3').last()).toHaveText('English');
+});
+
+test('保存和自动副本拒绝无效快照，保留上一次有效记录', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const path = '/src/lib/storage.ts';
+    const storage = await import(path);
+    const valid = await storage.loadSnapshot();
+    await storage.saveCheckpoint(valid);
+    valid.snapshot.boards[2026].best[0].movie.title = ' ';
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() => storage.saveSnapshot(valid.snapshot, valid.revision, 'edit')),
+      storage.saveCheckpoint({ ...valid, revision: valid.revision + 1 }),
+    ]);
+    const main = await storage.loadSnapshot();
+    const copy = await storage.loadCopy('checkpoint');
+    return [results.map(r => r.status), main.revision === valid.revision, copy.boards[2026].best[0].movie.title];
+  });
+  expect(result).toEqual([['rejected', 'rejected'], true, '黑暗骑士']);
+});
+
+test('浏览器没有 AbortSignal.any 仍可导出两档 PNG', async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }));
+  await checkPng(page, 2, 1);
+  await button(page, '返回编辑').click();
+  await checkPng(page, 2, 2);
+});
+
+test('满榜打印保持横排，A4 与 Letter 的每张普通卡片完整落在同一页', async ({ page, browserName }, info) => {
+  const archive = JSON.parse(await backup(page));
+  const slots = archive.boards[2026].best;
+  for (let i = 0; i < 10; i++) slots[i].movie = { ...slots[i % 2].movie, id: 'print-' + i, title: '电影样片 ' + (i + 1) };
+  await restore(page, JSON.stringify(archive));
+  await button(page, '预览导出长图').click();
+  await page.setViewportSize({ width: 720, height: 960 });
+  await page.emulateMedia({ media: 'print' });
+  const root = page.locator('#export-board-root');
+  await expect(root.locator('article')).toHaveCount(10);
+  await expect(root.locator('.poster-frame').first()).toHaveCSS('width', '132px');
+  await expect(root.locator('.radar-panel').first()).toHaveCSS('width', '232px');
+  if (browserName !== 'chromium') return;
+  // 透明链接标记每张卡的上下边缘。核对输出 PDF 中的页面引用，无需依赖系统字体的文本提取。
+  await root.evaluate(async node => {
+    await document.fonts.ready;
+    await Promise.all([...node.querySelectorAll('img')].map(img => img.decode()));
+    node.querySelectorAll('article').forEach((card, i) => {
+      card.style.position = 'relative';
+      for (const side of ['top', 'bottom']) {
+        const mark = document.createElement('a');
+        mark.href = 'https://print.invalid/' + i + '/' + side;
+        mark.style.cssText = 'position:absolute;left:0;width:2px;height:2px;' + side + ':0';
+        card.append(mark);
+      }
+    });
+  });
+  for (const format of ['A4', 'Letter', 'A3'] as const) {
+    const pdf = await page.pdf({ format, path: info.outputPath(format + '.pdf'), printBackground: true });
+    const objects = [...pdf.toString('latin1').matchAll(/(\d+) 0 obj\s*([\s\S]*?)endobj/g)];
+    const pages = objects.filter(([, , body]) => /\/Type \/Page\b/.test(body));
+    expect(pages.length).toBeLessThanOrEqual(format === 'A3' ? 4 : 6);
+    expect(pages.length).toBeGreaterThanOrEqual(format === 'A3' ? 2 : 4);
+    for (let i = 0; i < 10; i++) {
+      const refs = objects.filter(([, , body]) => body.includes('https://print.invalid/' + i + '/')).map(m => m[1]);
+      expect(refs).toHaveLength(2);
+      expect(pages.some(([, , body]) => refs.every(ref => new RegExp('\\b' + ref + ' 0 R').test(body)))).toBe(true);
+    }
+  }
+  await page.emulateMedia({ media: 'screen' });
+  await button(page, '返回编辑').click();
+  await page.locator('textarea').first().fill('跨页短评测试。'.repeat(400) + '长评末尾');
+  await button(page, '预览导出长图').click();
+  await page.emulateMedia({ media: 'print' });
+  await expect(root.locator('.long-review')).toContainText('长评末尾');
+  await page.pdf({ format: 'A4', path: info.outputPath('long.pdf'), printBackground: true });
+});
+
+test('分年备份与合并保留其他年度及设置，冲突可取消、可恢复导入前副本', async ({ page }) => {
+  const data = JSON.parse(await backup(page));
+  data.boards[2025] = { ...structuredClone(data.boards[2026]), year: 2025 };
+  data.boards[2025].best[0].movie.title = '其他年度';
+  await restore(page, JSON.stringify(data));
+  await button(page, '分年备份与合并').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^备份 2026 年/ }).click();
+  const raw = await readFile(await (await download).path(), 'utf8');
+  expect(Object.keys(JSON.parse(raw).boards)).toEqual(['2026']);
+  await button(page, '关闭').click();
+  await button(page, '±0.1').click();
+  await page.locator('textarea').first().fill('保留本地');
+  await saved(page);
+  const messages: string[] = [];
+  for (const accept of [false, true]) {
+    await button(page, '分年备份与合并').click();
+    page.once('dialog', d => { messages.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+    await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
+      name: 'year.json', mimeType: 'application/json', buffer: Buffer.from(raw.replace('黑暗骑士', '合并结果')),
+    });
+    await expect.poll(() => messages.at(-1)).toContain('覆盖以下年度的十佳和十烂：2026');
+    await expect(firstMovie(page).locator('h3')).toHaveText(accept ? '合并结果' : '黑暗骑士');
+  }
+  await expect(button(page, '撤销')).toBeDisabled();
+  const after = JSON.parse(await backup(page));
+  expect(after.scoring.scoreStep).toBe(0.1);
+  expect(after.boards[2025]).toEqual(data.boards[2025]);
+  page.once('dialog', d => d.accept());
+  await button(page, '恢复导入前副本').click();
+  await expect(page.locator('textarea').first()).toHaveValue('保留本地');
+});
+
+test('缩小容量阈值验证自动分卷、乱序重组和缺卷、混卷、重复年份拒绝', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const path = '/src/lib/backup.ts';
+    const storage = '/src/lib/storage.ts';
+    const { planBackup, readBackupFiles } = await import(path);
+    const { snapshot } = await (await import(storage)).loadSnapshot();
+    const board = snapshot.boards[2026];
+    for (const slot of [...board.best, ...board.worst]) {
+      if (slot.movie) slot.movie.review = '中文'.repeat(5000);
+    }
+    snapshot.boards[2025] = { ...structuredClone(board), year: 2025 };
+    const plan = planBackup(snapshot, 100000);
+    const files: File[] = plan.years.map((part: { data: unknown; name: string }) =>
+      new File([JSON.stringify(part.data)], part.name + '.json'));
+    const mixed = JSON.parse(await files[0].text());
+    mixed.set = 'other';
+    const annual = new File([JSON.stringify(snapshot)], 'all.json');
+    const failures = await Promise.allSettled([
+      readBackupFiles(files.slice(1)), readBackupFiles([new File([JSON.stringify(mixed)], 'other.json'), ...files.slice(1)]),
+      readBackupFiles([annual, annual]), readBackupFiles([...files, files[0]]),
+    ]);
+    const restored = await readBackupFiles([...files].reverse());
+    return {
+      count: files.length, bounded: files.every(f => f.size <= 100000), split: !plan.full,
+      complete: JSON.stringify(restored) === JSON.stringify(snapshot), rejected: failures.every(r => r.status === 'rejected'),
+    };
+  });
+  expect(result.count).toBeGreaterThanOrEqual(4);
+  expect(result).toMatchObject({ bounded: true, split: true, complete: true, rejected: true });
+});
