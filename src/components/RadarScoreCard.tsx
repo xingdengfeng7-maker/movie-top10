@@ -173,7 +173,9 @@ export function RadarScoreCard({
     const active = drag.current;
     if (!active || active.pointerId !== e.pointerId || !onScoreChange) return;
     const point = clientToSvgPoint(e.clientX, e.clientY);
-    if (!active.moved && Math.hypot(point.x - active.start.x, point.y - active.start.y) < 3) return;
+    // 半分仅占 2.4 个 SVG 单位。鼠标保留细微拖动，触屏仍过滤手指抖动。
+    const threshold = e.pointerType === 'touch' ? 3 : 0.5;
+    if (!active.moved && Math.hypot(point.x - active.start.x, point.y - active.start.y) < threshold) return;
     active.moved = true;
     if (active.coincident.length > 1) {
       // 多个 0 分顶点重合时，沿第一次向外拖动的方向锁定维度。

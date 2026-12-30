@@ -275,8 +275,8 @@ test('快速录入十部不同电影，默认海报路径不超过 81 次请求�
     }
     const id = Number(path.split('/').at(-1));
     return route.fulfill({ json: {
-      ...film(id), genres: [{ name: '剧情' }], credits: { crew: [{ name: '导演', job: 'Director' }] },
-      images: { posters: Array.from({ length: 10 }, (_, i) => ({
+      ...film(id), poster_path: '/' + id + '-0.jpg', genres: [{ name: '剧情' }], credits: { crew: [{ name: '导演', job: 'Director' }] },
+      images: { posters: Array.from({ length: id % 20 === 0 ? 10 : 2 }, (_, i) => ({
         file_path: '/' + id + '-' + i + '.jpg', width: 600, height: 900,
       })) },
     } });
@@ -289,6 +289,7 @@ test('快速录入十部不同电影，默认海报路径不超过 81 次请求�
     await dialog.getByRole('searchbox').fill(String(i));
     await expect(dialog.locator('img[src^="blob:"]')).toHaveCount(4);
     await dialog.getByText(film(i * 10).title, { exact: true }).click();
+    await expect(dialog.getByRole('button', { name: /海报版本/ })).toHaveCount(1);
     await expect(page.getByAltText('选中海报')).toHaveAttribute('src', /^blob:/);
     await button(page, '确认选用').click();
     await expect(page.locator('h3').last()).toHaveText(film(i * 10).title);
@@ -332,6 +333,29 @@ test('选第二版后手动补导演，保存时只取所选高清海报并保�
     } });
   });
   await button(page, '检索电影').click();
+  await page.getByRole('searchbox').fill('补充');
+  await page.getByText('补充资料').click();
+  await button(page, '海报版本 2').click();
+  await button(page, '手动录入 / 本地上传海报').click();
+  await expect(page.getByLabel('中文片名 *')).toHaveValue('补充资料');
+  await expect(page.getByLabel(/海报链接/)).toHaveValue('/tmdb-img/w780/b.jpg');
+  await button(page, '移除海报').click();
+  await expect(page.getByLabel(/海报链接/)).toHaveValue('');
+  await page.getByRole('dialog').getByRole('button', { name: '检索电影', exact: true }).click();
+  await page.getByRole('searchbox').fill('补充');
+  await page.getByText('补充资料').click();
+  await expect(button(page, '海报版本 2')).toBeVisible();
+  await page.evaluate(async src => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([await (await fetch(src)).blob()], 'poster.png', { type: 'image/png' }));
+    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: transfer });
+    document.dispatchEvent(paste);
+  }, image);
+  await expect(page.getByLabel('中文片名 *')).toHaveValue('补充资料');
+  await expect(page.getByAltText('海报预览')).toHaveAttribute('src', /^data:image/);
+  await expect(button(page, '插入第 3 名')).toBeEnabled();
+  await page.getByRole('dialog').getByRole('button', { name: '检索电影', exact: true }).click();
   await page.getByRole('searchbox').fill('补充');
   await page.getByText('补充资料').click();
   await button(page, '海报版本 2').click();

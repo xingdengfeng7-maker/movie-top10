@@ -23,6 +23,9 @@ export interface MovieSearchResult {
   overview?: string;
 }
 
+export type ManualDraft = Pick<MovieSearchResult, 'title' | 'originalTitle' | 'year' | 'director' | 'genre'>
+  & Partial<Pick<MovieSearchResult, 'source' | 'externalId' | 'posterUrl'>>;
+
 export interface MovieSearchResponse {
   results: MovieSearchResult[];
   page: number;

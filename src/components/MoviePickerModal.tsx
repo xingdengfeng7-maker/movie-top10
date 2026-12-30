@@ -5,6 +5,7 @@ import { buildFallbackPoster } from '@/lib/demo-posters';
 import { compressPoster, fetchPoster } from '@/lib/image';
 import { PosterThumbnail } from './PosterThumbnail';
 import { MovieSearch } from './MovieSearch';
+import type { ManualDraft, MovieSearchResult } from '@/types/search';
 import type { ListMode, MovieChange, MovieDetails, MovieEntry, ThemeMode } from '@/types/movie';
 
 export type PickerInitialTab = 'search' | 'manual';
@@ -40,6 +41,7 @@ export function MoviePickerModal({
   const [error, setError] = useState('');
   const operation = useRef(0);
   const [replacement, setReplacement] = useState<MovieDetails | null>(null);
+  const [preview, setPreview] = useState<MovieSearchResult>();
 
   // 手动录入字段
   const [title, setTitle] = useState(existingMovie?.title ?? '');
@@ -50,6 +52,22 @@ export function MoviePickerModal({
   const [posterUrl, setPosterUrl] = useState(existingMovie?.posterUrl ?? '');
   const [selectedFilm, setSelectedFilm] = useState<Pick<MovieDetails, 'title' | 'year' | 'source' | 'externalId'>>();
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // 顶部标签、详情底栏和粘贴图片共用当前预览。没有预览时保留原手动草稿。
+  const openManual = useCallback((item?: ManualDraft) => {
+    if (item) {
+      setSelectedFilm(item);
+      setTitle(item.title);
+      setOriginalTitle(item.originalTitle);
+      setYear(item.year);
+      setDirector(item.director);
+      setGenre(item.genre);
+      setPosterUrl(item.posterUrl?.startsWith('/tmdb-img/w780/') ? item.posterUrl : '');
+      setError('');
+      setPreview(undefined);
+    }
+    setTab('manual');
+  }, []);
 
   const handleFileUpload = useCallback(async (file: File) => {
     const id = ++operation.current;
@@ -65,7 +83,7 @@ export function MoviePickerModal({
     }
   }, []);
 
-  const cancelUpload = useCallback(() => { operation.current++; }, []);
+  useEffect(() => () => { operation.current++; }, []);
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
       if (replacement) return;
@@ -74,15 +92,12 @@ export function MoviePickerModal({
         ?? Array.from(data?.items ?? []).find(item => item.type.startsWith('image/'))?.getAsFile();
       if (!image) return;
       event.preventDefault();
-      setTab('manual');
+      openManual(preview);
       void handleFileUpload(image);
     };
     window.addEventListener('paste', paste);
-    return () => {
-      cancelUpload();
-      window.removeEventListener('paste', paste);
-    };
-  }, [handleFileUpload, cancelUpload, replacement]);
+    return () => window.removeEventListener('paste', paste);
+  }, [handleFileUpload, replacement, openManual, preview]);
 
   const themeClass = `${theme === 'light' ? 'theme-light' : 'theme-dark'} ${
     mode === 'best' ? 'mode-best' : 'mode-worst'
@@ -209,7 +224,7 @@ export function MoviePickerModal({
             <button
               type="button"
               aria-pressed={tab === 'manual'}
-              onClick={() => setTab('manual')}
+              onClick={() => openManual(preview)}
               className="cv-focus px-3 py-1 rounded cursor-pointer"
               style={
                 tab === 'manual'
@@ -229,19 +244,11 @@ export function MoviePickerModal({
         {/* 内容区 */}
         {tab === 'search' ? (
           <MovieSearch
+            selected={preview}
+            setSelected={setPreview}
             onSelect={({ source, externalId, title, originalTitle, year, director, genre, posterUrl }) =>
               submit({ source, externalId, title, originalTitle, year, director, genre, posterUrl })}
-            onManual={item => {
-              setSelectedFilm(item);
-              setTitle(item.title);
-              setOriginalTitle(item.originalTitle);
-              setYear(item.year);
-              setDirector(item.director);
-              setGenre(item.genre);
-              setPosterUrl(item.posterUrl?.startsWith('/tmdb-img/w780/') ? item.posterUrl : '');
-              setError('');
-              setTab('manual');
-            }}
+            onManual={openManual}
           />
         ) : (
           <form onSubmit={handleManualSubmit} className="flex flex-col flex-1 min-h-0">

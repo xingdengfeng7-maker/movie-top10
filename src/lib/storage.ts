@@ -1,4 +1,4 @@
-import { createStore, get, update } from 'idb-keyval';
+import { createStore } from 'idb-keyval';
 import { z } from 'zod';
 import { createInitialSnapshot } from '@/lib/presets';
 import { MAX_SCORE_STEP, MIN_SCORE_STEP } from '@/lib/scoring';
@@ -82,71 +82,133 @@ export class ConflictError extends Error {
   constructor() { super('档案已在其他页面更新，请先下载本页副本并刷新'); }
 }
 
-function readArchive(stored: Archive | undefined): Archive {
+// Chromium 限制单条记录大小，部分 WebKit 环境不能写入 Blob。大档以字符串分块，
+// 使用 [主键, 序号] 作为块键，主记录保留版本和块数。小档仍沿用原始对象结构。
+type SplitArchive = { revision: number; format: 'json-v1'; count: number; chunks: string[] };
+type StoredArchive = Archive | SplitArchive;
+const chunkRange = (key: string) => IDBKeyRange.bound([key, 0], [key, Infinity]);
+const chunkLength = 16 * 1024 * 1024;
+
+function isSplit(data: StoredArchive): data is SplitArchive {
+  return !!data && typeof data === 'object' && 'format' in data && data.format === 'json-v1';
+}
+
+function splitLarge(archive: Archive): StoredArchive {
+  let characters = 0;
+  for (const board of Object.values(archive.snapshot.boards)) {
+    for (const { movie } of [...board.best, ...board.worst]) {
+      if (!movie) continue;
+      for (const value of Object.values(movie)) {
+        if (typeof value === 'string') characters += value.length;
+      }
+    }
+  }
+  if (characters < 3 * chunkLength) return archive;
+  const raw = JSON.stringify(archive.snapshot);
+  const chunks = [];
+  for (let i = 0; i < raw.length; i += chunkLength) chunks.push(raw.slice(i, i + chunkLength));
+  return { revision: archive.revision, format: 'json-v1', count: chunks.length, chunks };
+}
+
+function put(db: IDBObjectStore, key: string, data: StoredArchive) {
+  db.delete(chunkRange(key));
+  if (isSplit(data)) {
+    const { chunks, ...header } = data;
+    chunks.forEach((part, index) => db.put(part, [key, index]));
+    db.put(header, key);
+  } else {
+    db.put(data, key);
+  }
+}
+
+function readArchive(stored: StoredArchive | undefined): Archive {
   if (!stored || !Number.isSafeInteger(stored.revision) || stored.revision < 1) {
     throw new Error('本地档案版本异常');
+  }
+  if (isSplit(stored)) {
+    if (stored.chunks.length !== stored.count || stored.chunks.some(c => typeof c !== 'string')) {
+      throw new Error('本地档案分块不完整');
+    }
+    return { revision: stored.revision, snapshot: parseSnapshotJson(stored.chunks.join('')) };
   }
   return { revision: stored.revision, snapshot: validate(stored.snapshot) };
 }
 
-export async function loadSnapshot(): Promise<Archive> {
-  let stored = await get<Archive>(STORAGE_KEY, store);
-  if (stored === undefined) {
-    // 同时启动的标签页只初始化一次。保留旧原文，迁移或写入失败也不覆盖。
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const snapshot = raw === null ? validate(createInitialSnapshot()) : parseSnapshotJson(raw);
-    await update<Archive>(STORAGE_KEY, current => {
-      stored = current === undefined ? { revision: 1, snapshot } : current;
-      return stored;
-    }, store);
-  }
-  return readArchive(stored);
-}
-
-// 检查版本、保留副本和替换主档不可分割。同步 put 抛错也必须回滚前面的写入。
-function commit(prepare: (current: Archive | undefined, db: IDBObjectStore) => Archive) {
-  return store('readwrite', db => new Promise<Archive>((resolve, reject) => {
-    const request = db.get(STORAGE_KEY);
+// 读主记录与分块、核对版本、保留副本、替换数据均在同一事务内。常规编辑只需读取版本。
+function access<T>(key: string, mode: IDBTransactionMode,
+  apply: (current: StoredArchive | undefined, db: IDBObjectStore) => T, versionOnly = false) {
+  return store(mode, db => new Promise<T>((resolve, reject) => {
+    const request = db.get(key);
     db.transaction.onabort = () => reject(db.transaction.error);
-    request.onsuccess = () => {
+    const finish = (current: StoredArchive | undefined) => {
       try {
-        const next = prepare(request.result, db);
-        db.put(next, STORAGE_KEY);
-        db.transaction.oncomplete = () => resolve(next);
+        const result = apply(current, db);
+        db.transaction.oncomplete = () => resolve(result);
       } catch (error) {
         reject(error);
         db.transaction.abort();
       }
     };
+    request.onsuccess = () => {
+      const value = request.result;
+      if (versionOnly || !isSplit(value)) return finish(value);
+      const chunks: string[] = [];
+      const scan = db.openCursor(chunkRange(key));
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (!cursor) return finish({ ...value, chunks });
+        chunks.push(cursor.value);
+        cursor.continue();
+      };
+    };
   }));
 }
 
-export function saveSnapshot(snapshot: AppStateSnapshot, revision: number, mode: 'edit' | 'import') {
-  // 和加载、导出使用同一套校验。保留编辑快照的引用，供保存队列判断是否还有新更改。
-  const checked = validate(snapshot);
-  return commit((current, db) => {
-    if (current?.revision !== revision || !Number.isSafeInteger(revision + 1)) throw new ConflictError();
-    const next = { revision: revision + 1, snapshot: checked };
-    if (mode === 'import') db.put(readArchive(current), previousKey);
-    return next;
-  }).then(saved => ({ revision: saved.revision, snapshot }));
+export async function loadSnapshot(): Promise<Archive> {
+  const stored = await access(STORAGE_KEY, 'readonly', current => current);
+  if (stored !== undefined) return readArchive(stored);
+  // 同时启动的标签页只初始化一次。保留旧原文，迁移或写入失败也不覆盖。
+  const raw = localStorage.getItem(STORAGE_KEY);
+  const snapshot = raw === null ? validate(createInitialSnapshot()) : parseSnapshotJson(raw);
+  return access(STORAGE_KEY, 'readwrite', (current, db) => {
+    if (current !== undefined) return readArchive(current);
+    const initial = { revision: 1, snapshot };
+    put(db, STORAGE_KEY, initial);
+    return initial;
+  });
+}
+
+// 校验失败也必须异步返回，让保存队列先记录本次任务，再由 finally 释放。
+export async function saveSnapshot(snapshot: AppStateSnapshot, revision: number, mode: 'edit' | 'import') {
+  const next = splitLarge({ revision: revision + 1, snapshot: validate(snapshot) });
+  return access(STORAGE_KEY, 'readwrite', (current, db) => {
+    if (current?.revision !== revision || !Number.isSafeInteger(next.revision)) throw new ConflictError();
+    if (mode === 'import') {
+      readArchive(current);
+      put(db, previousKey, current);
+    }
+    put(db, STORAGE_KEY, next);
+    return { revision: next.revision, snapshot };
+  }, mode === 'edit');
 }
 
 // 自动副本是可选的，不能因空间不足阻止主档保存，也不能让旧页面覆盖较新的副本。
 export async function saveCheckpoint(archive: Archive) {
-  const checked = readArchive(archive);
-  return update<Archive>(checkpointKey, previous =>
-    previous && previous.revision > archive.revision ? previous : checked, store);
+  const checked = splitLarge(readArchive(archive));
+  return access(checkpointKey, 'readwrite', (previous, db) => {
+    if (!previous || previous.revision <= archive.revision) put(db, checkpointKey, checked);
+  }, true);
 }
 
 export async function loadCopy(kind: 'previous' | 'checkpoint') {
-  const data = await get<Archive>(kind === 'previous' ? previousKey : checkpointKey, store);
+  const key = kind === 'previous' ? previousKey : checkpointKey;
+  const data = await access(key, 'readonly', current => current);
   if (data === undefined) throw new Error('没有可用的本地副本');
   return readArchive(data).snapshot;
 }
 
 export async function downloadOriginal() {
-  const current = await get<unknown>(STORAGE_KEY, store);
+  const current = await access(STORAGE_KEY, 'readonly', value => value);
   const raw = current === undefined ? localStorage.getItem(STORAGE_KEY) : JSON.stringify(current);
   if (raw == null) throw new Error('未找到可下载的原始档案');
   downloadBlob(new Blob([raw], { type: 'application/json' }), 'movie-top10-original.json');
@@ -154,20 +216,19 @@ export async function downloadOriginal() {
 
 export function recoverSnapshot(input: AppStateSnapshot) {
   const snapshot = validate(input);
-  return commit((current, db) => {
+  return access(STORAGE_KEY, 'readwrite', (current, db) => {
     // 恢复页面可能已过期，绝不能覆盖另一个标签页修好的档案。
+    let revision = Date.now();
     if (current !== undefined) {
-      try {
-        readArchive(current);
-      } catch {
-        db.put(current, damagedKey);
-        const revision = Number.isSafeInteger(current?.revision) && current.revision > 0 &&
-          current.revision < Number.MAX_SAFE_INTEGER ? current.revision + 1 : Date.now();
-        return { revision, snapshot };
-      }
-      throw new ConflictError();
+      let healthy = true;
+      try { readArchive(current); } catch { healthy = false; }
+      if (healthy) throw new ConflictError();
+      put(db, damagedKey, current);
+      if (Number.isSafeInteger(current?.revision) && current.revision > 0 &&
+          current.revision < Number.MAX_SAFE_INTEGER) revision = current.revision + 1;
     }
-    // 仅旧版 localStorage 有记录时始终保留原文。
-    return { revision: Date.now(), snapshot };
+    const next = { revision, snapshot };
+    put(db, STORAGE_KEY, splitLarge(next));
+    return next;
   });
 }

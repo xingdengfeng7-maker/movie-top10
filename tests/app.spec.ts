@@ -47,6 +47,21 @@ test('雷达图拖动、点击轴线和浮层改分，一次拖动只撤销一�
   await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
 });
 
+test('桌面顶点只拖动半分也按步进落点，撤销只需一次', async ({ page }) => {
+  const handle = page.getByTestId('radar-handle-demo-b1-script');
+  const box = (await handle.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 2);
+  await page.mouse.up();
+  await expect(score(page)).toHaveText('8.5');
+  await button(page, '撤销').click();
+  await expect(score(page)).toHaveText('9.0');
+  await expect(button(page, '撤销')).toBeDisabled();
+});
+
 test('±0.1 吸附与加减联动，数字框跟随主题', async ({ page }) => {
   await button(page, '±0.1').click();
   await button(page, '暗房').click();
@@ -155,18 +170,27 @@ async function restore(page: Page, raw: string) {
   await expect(page.getByText('已载入备份数据')).toBeVisible();
 }
 
-async function seedArchive(page: Page, archive: unknown) {
-  await page.evaluate(data => new Promise<void>((resolve, reject) => {
+async function seedArchive(page: Page, archive: unknown, split = false) {
+  await page.evaluate(({ data, split }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('keyval-store');
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
       const tx = db.transaction('keyval', 'readwrite');
-      tx.objectStore('keyval').put(data, 'movie-top10-state-v1');
+      const store = tx.objectStore('keyval');
+      const key = 'movie-top10-state-v1';
+      if (split && data && typeof data === 'object' && 'snapshot' in data && 'revision' in data) {
+        const raw = JSON.stringify(data.snapshot);
+        store.put({ revision: data.revision, format: 'json-v1', count: 2 }, key);
+        store.put(raw.slice(0, 10), [key, 0]);
+        store.put(raw.slice(10), [key, 1]);
+      } else {
+        store.put(data, key);
+      }
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  }), archive);
+  }), { data: archive, split });
   await page.reload();
 }
 
@@ -312,6 +336,48 @@ test('损坏主档允许下载原文、恢复自动副本，过期恢复页不�
   await expect(other.getByRole('alert')).toContainText('其他页面更新');
   await page.reload();
   await expect(review).toHaveValue('自动副本中的短评');
+});
+
+test('分块主档支持旧页冲突检测、备份回退和损坏原文下载', async ({ page, context }) => {
+  const raw = await backup(page);
+  const broken = { revision: 2, snapshot: { broken: '保留原文' } };
+  await seedArchive(page, broken, true);
+  const stale = await context.newPage();
+  await stale.goto('/');
+  await expect(stale.getByText('无法加载本地档案')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await button(page, '下载原始数据').click();
+  const original = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(JSON.parse(original.chunks.join(''))).toEqual(broken.snapshot);
+  page.once('dialog', dialog => dialog.accept());
+  await selectJson(page, raw);
+  await saved(page);
+  await seedArchive(page, { revision: 4, snapshot: JSON.parse(raw.replace('黑暗骑士', '大档案')) }, true);
+  await saved(page);
+  stale.once('dialog', dialog => dialog.accept());
+  await button(stale, '重新初始化').click();
+  await expect(stale.getByRole('alert')).toContainText('其他页面更新');
+  await stale.close();
+  // 新主档写入失败时，先前请求删除的分块也必须随事务一起回滚。
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'movie-top10-state-v1') throw new DOMException('quota', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await selectJson(page, raw);
+  await expect(page.getByText(/导入失败/)).toBeVisible();
+  await page.reload();
+  await expect(firstMovie(page).locator('h3')).toHaveText('大档案');
+  await restore(page, raw);
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
+  page.once('dialog', dialog => dialog.accept());
+  await button(page, '恢复导入前副本').click();
+  await expect(firstMovie(page).locator('h3')).toHaveText('大档案');
+  await page.reload();
+  expect(JSON.parse(await backup(page))).toEqual(JSON.parse(raw.replace('黑暗骑士', '大档案')));
 });
 
 test('损坏旧档可从 JSON 恢复且保留 localStorage 原文', async ({ page, browser }) => {
@@ -1052,6 +1118,22 @@ test('浏览器没有 AbortSignal.any 仍可导出两档 PNG', async ({ page }) 
   await checkPng(page, 2, 2);
 });
 
+test('写入前同步校验失败不锁死保存队列，修正后可以继续保存', async ({ page }) => {
+  const field = page.locator('textarea').first();
+  await page.evaluate(() => {
+    const original = Date.prototype.toISOString;
+    Date.prototype.toISOString = () => 'invalid-test-date';
+    window.addEventListener('restore-clock', () => { Date.prototype.toISOString = original; }, { once: true });
+  });
+  await field.fill('模拟无效修改时间');
+  await expect(page.getByText('保存失败', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('restore-clock')));
+  await field.fill('已修正的短评');
+  await saved(page);
+  await page.reload();
+  await expect(field).toHaveValue('已修正的短评');
+});
+
 test('满榜打印保持横排，A4 与 Letter 的每张普通卡片完整落在同一页', async ({ page, browserName }, info) => {
   const archive = JSON.parse(await backup(page));
   const slots = archive.boards[2026].best;
@@ -1149,9 +1231,15 @@ test('缩小容量阈值验证自动分卷、乱序重组和缺卷、混卷、�
       new File([JSON.stringify(part.data)], part.name + '.json'));
     const mixed = JSON.parse(await files[0].text());
     mixed.set = 'other';
+    const changed = JSON.parse(await files[0].text());
+    changed.snapshot.scoring.scoreStep = 1;
+    const inconsistent = JSON.parse(await files[0].text());
+    inconsistent.snapshot.boards[2025].worst[9].slotId = 'inconsistent';
     const annual = new File([JSON.stringify(snapshot)], 'all.json');
     const failures = await Promise.allSettled([
       readBackupFiles(files.slice(1)), readBackupFiles([new File([JSON.stringify(mixed)], 'other.json'), ...files.slice(1)]),
+      readBackupFiles([new File([JSON.stringify(changed)], 'scoring.json'), ...files.slice(1)]),
+      readBackupFiles([new File([JSON.stringify(inconsistent)], 'slots.json'), ...files.slice(1)]),
       readBackupFiles([annual, annual]), readBackupFiles([...files, files[0]]),
     ]);
     const restored = await readBackupFiles([...files].reverse());

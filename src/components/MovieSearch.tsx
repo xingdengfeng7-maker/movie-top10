@@ -5,12 +5,13 @@ import { PosterThumbnail } from './PosterThumbnail';
 import { fetchPoster } from '@/lib/image';
 import { DEMO_CATALOG } from '@/lib/presets';
 import { allowPersonalKey, hasTmdbKey, movieDetails, searchMovies, serverAvailable } from '@/lib/tmdb';
-import type { MovieSearchResult } from '@/types/search';
+import type { ManualDraft, MovieSearchResult } from '@/types/search';
 
 interface Props {
+  selected?: MovieSearchResult;
+  setSelected: (item?: MovieSearchResult) => void;
   onSelect: (item: MovieSearchResult) => void;
-  onManual: (item: Pick<MovieSearchResult, 'title' | 'originalTitle' | 'year' | 'director' | 'genre'>
-    & Partial<Pick<MovieSearchResult, 'source' | 'externalId' | 'posterUrl'>>) => void;
+  onManual: (item: ManualDraft) => void;
 }
 
 function languageLabel(code?: string | null): string {
@@ -19,10 +20,9 @@ function languageLabel(code?: string | null): string {
   return '无字';
 }
 
-export function MovieSearch({ onSelect, onManual }: Props) {
+export function MovieSearch({ selected, setSelected, onSelect, onManual }: Props) {
   const [query, setQuery] = useState('');
   const [online, setOnline] = useState<MovieSearchResult[]>([]);
-  const [selected, setSelected] = useState<MovieSearchResult>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -84,8 +84,8 @@ export function MovieSearch({ onSelect, onManual }: Props) {
     try {
       const data = await movieDetails(item, controller.signal);
       if (!controller.signal.aborted) {
-        // 多版时先只下载默认封面，用户展开后再请求其他版本。
-        setVisibleCount((data.posters?.length ?? 0) > 2 ? 1 : 2);
+        // 结果不足四部且最多两版时，可直接展示全部海报。其余情况只预载默认封面。
+        setVisibleCount(online.length >= 4 || (data.posters?.length ?? 0) > 2 ? 1 : 2);
         setSelected(data);
       }
     } catch (reason) {

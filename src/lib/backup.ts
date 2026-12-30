@@ -107,15 +107,19 @@ export async function readBackupFiles(files: File[]) {
   }
   for (const [year, parts] of groups) {
     parts.sort((a, b) => a.start - b.start);
-    const template = parts[0].snapshot.boards[year];
+    const reference = parts[0].snapshot;
+    const template = reference.boards[year];
+    const slotIds = [...template.best, ...template.worst].map(slot => slot.slotId);
     const slots = [];
     for (const { set, start, end, snapshot } of parts) {
       const board = snapshot.boards[year];
       const entries = [...board.best, ...board.worst];
       if (boards[year] || set !== parts[0].set || start !== slots.length || end <= start ||
+        snapshot.activeMode !== reference.activeMode || snapshot.theme !== reference.theme ||
+        JSON.stringify(snapshot.scoring) !== JSON.stringify(reference.scoring) ||
         board.updatedAt !== template.updatedAt || board.createdAt !== template.createdAt ||
-        entries.some((slot, i) => (i < start || i >= end) && slot.movie)) {
-        throw new Error(year + ' 年分卷重复、缺失或不属于同一份备份');
+        entries.some((slot, i) => slot.slotId !== slotIds[i] || ((i < start || i >= end) && slot.movie))) {
+        throw new Error(year + ' 年分卷重复、缺失或内容不一致，请选择同一份备份的全部分卷');
       }
       slots.push(...entries.slice(start, end));
     }

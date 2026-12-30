@@ -243,7 +243,7 @@ function Workbench({ initial }: { initial: Archive }) {
         },
       };
     }));
-    showToast(`已保存第 ${idx + 1} 名：${details.title}`);
+    showToast(`已更新第 ${idx + 1} 名：${details.title}`);
     // 空位按钮在填入后被移除，将焦点交给同一名次的新海报。
     if (!activeSlots[idx].movie) {
       requestAnimationFrame(() => {

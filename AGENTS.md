@@ -32,7 +32,7 @@
 | Stage 4.1–4.4 | Codex | Vercel 同源 Functions、服务端密钥迁移、代理防滥用、GitHub Actions 和生产包回归、上线与回滚清单 | 已完成 |
 | Stage 4.5 | Antigravity | TMDB 官方 `blue_short` SVG 原样本地托管、关于与数据来源弹窗（完整英文声明）、搜索/海报选择来源标识、6 视口及双主题对比度验收、截图与文档同步、新增合规与生产包 E2E 用例 | 已完成 |
 | Stage 5 | Codex | GitHub 公开建仓、CI 与分支保护、无 Key Preview、WAF 限流、Production 部署与正式域名回归、注释标签及 GitHub Release | v1.0.0 已正式发布，真机验收待补 |
-| Stage 6 | Codex | 档案恢复与稳定性、检索优先、移动端交互、长图可靠性和网络请求优化 | [v1.0.1 本地候选版](docs/Release-Notes-v1.0.1.md)，尚未发布，真机待测 |
+| Stage 6 | Codex | 档案恢复与稳定性、检索优先、移动端交互、长图可靠性和网络请求优化 | [v1.0.1 本地版本](docs/Release-Notes-v1.0.1.md)，Stage 6.7.1–6.7.3 仅做本地复审、版本整理及回归，尚未发布，真机后补 |
 
 ---
 
@@ -48,7 +48,7 @@ docs/
 ├── Stage4-Production-Acceptance.md # 本地与正式域名验收结果、部署 ID 与回滚步骤
 ├── Stage4-Device-Checklist.md      # 设备验收清单
 ├── Release-Notes-v1.0.0.md        # v1.0.0 正式发布说明
-├── Release-Notes-v1.0.1.md        # v1.0.1 候选版说明与发布前清单
+├── Release-Notes-v1.0.1.md        # v1.0.1 版本说明、本地验收及发布前清单
 └── screenshots/
     ├── workbench-light-best.png      # 浅色纸媒十佳工作台（1440×900）
     ├── workbench-dark-worst.png      # 深色暗房十烂工作台（1440×900）
@@ -57,6 +57,8 @@ docs/
     ├── scoring-settings-modal.png    # 评分设置弹窗（个人 Key / 步进 / 权重）
     ├── about-attribution-modal.png   # 关于与数据来源弹窗（TMDB 官方 Logo 与英文声明）
     ├── mobile-workbench.png          # 手机端工作台（390×844）
+    ├── annual-backup.png             # 分年备份与合并
+    ├── mobile-export-v1.0.1.png      # 窄屏导出预览（375×812）
     └── export-preview-light.png      # 净版导出长图预览（1440×900）
 src/
 ├── assets/
@@ -68,7 +70,7 @@ src/
 │   ├── scoring.ts                # 步进校验、无浮点尾数吸附、加权总分与均分计算
 │   ├── demo-posters.ts           # 纯本地 UTF-8 安全 Base64 SVG 示范海报生成器
 │   ├── presets.ts                # 默认方案一六维权重、初始 1–10 槽位与演示片库
-│   ├── storage.ts                # Zod v1 快照校验、旧档迁移、IndexedDB 事务写入、JSON 备份
+│   ├── storage.ts                # Zod v1 快照、旧档迁移、IndexedDB 事务写入、大档分块存储
 │   ├── useArchive.ts             # 保存队列与状态、按年度和榜单隔离的撤销与重做
 │   ├── tmdb.ts                   # 本地 Key、双语搜索、详情补全与官方海报筛选
 │   ├── image.ts                  # 海报地址校验、限长边压缩与文件下载
@@ -110,6 +112,7 @@ tests/production.spec.ts          # 生产包无 Key 降级与分批选海报回
 tests/mobile.spec.ts              # 移动端手势、焦点、换片和窄屏回归
 playwright.config.ts              # 独立 e2e 模式、Chromium / Firefox / WebKit
 tests/app.spec.ts                 # 交互、数据迁移、冲突、检索、跨视口、弹窗可达性和 PNG 像素回归
+tests/large-archive.spec.ts       # 独立三引擎大档案回归，按 README 手动启用
 README.md                         # 完整中文使用文档、TMDB 配置说明与截图预览
 ```
 
