@@ -159,7 +159,10 @@ async function backup(page: Page) {
 }
 
 async function selectJson(page: Page, raw: string) {
-  await page.locator('input[accept="application/json"]').setInputFiles({
+  const input = page.locator('input[accept="application/json"]');
+  // WebKit 下载原文后，恢复页可能还在忙。setInputFiles 不会等待 fieldset 解禁。
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
     name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw),
   });
 }
@@ -352,6 +355,7 @@ test('分块主档支持旧页冲突检测、备份回退和损坏原文下载',
   page.once('dialog', dialog => dialog.accept());
   await selectJson(page, raw);
   await saved(page);
+  await expect(firstMovie(page).locator('h3')).toHaveText('黑暗骑士');
   await seedArchive(page, { revision: 4, snapshot: JSON.parse(raw.replace('黑暗骑士', '大档案')) }, true);
   await saved(page);
   stale.once('dialog', dialog => dialog.accept());
